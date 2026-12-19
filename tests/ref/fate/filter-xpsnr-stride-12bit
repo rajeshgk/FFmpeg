@@ -1,0 +1,4 @@
+frame:0    pts:0       pts_time:0
+lavfi.xpsnr.xpsnr.y=inf
+lavfi.xpsnr.xpsnr.u=inf
+lavfi.xpsnr.xpsnr.v=inf

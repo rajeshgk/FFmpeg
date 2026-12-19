@@ -534,6 +534,20 @@ lavf_video(){
     do_avconv_crc $file -auto_conversion_filters $DEC_OPTS -i $target_path/$file $1
 }
 
+xpsnr_regression_metadata(){
+    graph=$1
+    fuzz=${2:-0.0001}
+    tmpfile="${outdir}/${test}.xpsnr-metadata"
+    cleanfiles="$cleanfiles $tmpfile"
+
+    ffmpeg -auto_conversion_filters $FLAGS $ENC_OPTS \
+        -lavfi "$graph" -frames:v 1 -f null /dev/null \
+        > "$tmpfile" || return 1
+
+    awk -v ref="${ref}" -v fuzz="${fuzz}" \
+        -f "${base}/refcmp-metadata.awk" "$tmpfile"
+}
+
 refcmp_metadata(){
     refcmp=$1
     pixfmt=$2

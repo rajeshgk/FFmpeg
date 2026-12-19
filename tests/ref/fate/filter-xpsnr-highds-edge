@@ -1,0 +1,4 @@
+frame:0    pts:0       pts_time:0
+lavfi.xpsnr.xpsnr.y=43.088905
+lavfi.xpsnr.xpsnr.u=48.019009
+lavfi.xpsnr.xpsnr.v=38.626488

@@ -975,6 +975,20 @@ fate-filter-refcmp-ssim-yuv: CMD = refcmp_metadata ssim yuv422p 0.015
 FATE_FILTER_REFCMP_METADATA-$(call ALLYES, XPSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-xpsnr-rgb
 fate-filter-refcmp-xpsnr-rgb: CMD = refcmp_metadata xpsnr rgb24 0.002
 
+# XPSNR regression coverage.
+FATE_FILTER_XPSNR-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER SPLIT_FILTER XPSNR_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER NULL_MUXER PIPE_PROTOCOL) += \
+    fate-filter-xpsnr-stride-10bit \
+    fate-filter-xpsnr-stride-12bit
+
+FATE_FILTER_XPSNR-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER SPLIT_FILTER XPSNR_FILTER METADATA_FILTER DRAWBOX_FILTER WRAPPED_AVFRAME_ENCODER NULL_MUXER PIPE_PROTOCOL) += \
+    fate-filter-xpsnr-highds-edge
+
+fate-filter-xpsnr-stride-10bit: CMD = xpsnr_regression_metadata "testsrc2=size=300x202:rate=1:duration=1,format=yuv420p10le,split[a][b];[a][b]xpsnr,metadata=print:file=-"
+fate-filter-xpsnr-stride-12bit: CMD = xpsnr_regression_metadata "testsrc2=size=300x202:rate=1:duration=1,format=yuv420p12le,split[a][b];[a][b]xpsnr,metadata=print:file=-"
+fate-filter-xpsnr-highds-edge: CMD = xpsnr_regression_metadata "testsrc2=size=2048x1154:rate=1:duration=1,format=yuv420p,split[a][b];[b]drawbox=x=2040:y=0:w=8:h=1154:color=white:t=fill[c];[a][c]xpsnr,metadata=print:file=-" 0.0001
+
+FATE_FILTER-yes += $(FATE_FILTER_XPSNR-yes)
+
 FATE_FILTER_REFCMP_METADATA-$(CONFIG_XPSNR_FILTER) += fate-filter-refcmp-xpsnr-yuv
 fate-filter-refcmp-xpsnr-yuv: CMD = refcmp_metadata xpsnr yuv422p 0.0015
 
