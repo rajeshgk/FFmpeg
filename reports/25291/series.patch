@@ -1,0 +1,98 @@
+From 36da71dc2dc2730956a1ef95f54db522958ddc72 Mon Sep 17 00:00:00 2001
+From: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:12:54 -0600
+Subject: [PATCH 1/2] avfilter/xpsnr: fix high-bit-depth reference stride
+
+Use the reference frame's actual linesize when calculating
+high-bit-depth XPSNR instead of assuming tightly packed rows.
+
+Pass the reference frame's linesizes to get_wsse().
+Preserve the existing packed-buffer stride for 8-bit input.
+
+Fixes: #25234
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+---
+ libavfilter/vf_xpsnr.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/libavfilter/vf_xpsnr.c b/libavfilter/vf_xpsnr.c
+index 89f4f279ba4..f838a1f206b 100644
+--- a/libavfilter/vf_xpsnr.c
++++ b/libavfilter/vf_xpsnr.c
+@@ -267,7 +267,7 @@ static inline double get_avg_xpsnr (const double sqrt_wsse_val,  const double su
+ }
+ 
+ static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
+-                    int16_t *org_m2, int16_t **rec, uint64_t *const wsse64)
++                    int16_t *org_m2, int16_t **rec, const int *stride_rec, uint64_t *const wsse64)
+ {
+     XPSNRContext *const  s = ctx->priv;
+     const uint32_t       w = s->plane_width [0]; /* luma image width in pixels */
+@@ -298,7 +298,7 @@ static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
+         const int16_t *p_org = org[0];
+         const uint32_t s_org = stride_org[0] / s->bpp;
+         const int16_t *p_rec = rec[0];
+-        const uint32_t s_rec = s->plane_width[0];
++        const uint32_t s_rec = s->bpp == 1 ? s->plane_width[0] : stride_rec[0] / s->bpp;
+         double     wsse_luma = 0.0;
+ 
+         for (y = 0; y < h; y += b) { /* calculate block SSE and perceptual weights */
+@@ -349,7 +349,7 @@ static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
+         const int16_t *p_org = org[c];
+         const uint32_t s_org = stride_org[c] / s->bpp;
+         const int16_t *p_rec = rec[c];
+-        const uint32_t s_rec = s->plane_width[c];
++        const uint32_t s_rec = s->bpp == 1 ? s->plane_width[c] : stride_rec[c] / s->bpp;
+         const uint32_t w_pln = s->plane_width[c];
+         const uint32_t h_pln = s->plane_height[c];
+ 
+@@ -461,7 +461,8 @@ static int do_xpsnr(FFFrameSync *fs)
+     }
+ 
+     /* extended perceptually weighted peak signal-to-noise ratio (XPSNR) value */
+-    ret_value = get_wsse(ctx, porg, s->buf_org_m1, s->buf_org_m2, prec, wsse64);
++    ret_value = get_wsse(ctx, porg, s->buf_org_m1, s->buf_org_m2,
++                         prec, ref->linesize, wsse64);
+     if ( ret_value < 0 )
+         return ret_value; /* an error here means something went wrong earlier! */
+ 
+-- 
+2.54.1
+
+
+From 4a89d3399e0f0fc7fa26e84db23e5df1600e9429 Mon Sep 17 00:00:00 2001
+From: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 16:19:41 -0600
+Subject: [PATCH 2/2] avfilter/xpsnr: fix scalar highds activity at frame
+ boundaries
+
+Preserve the activity value returned by scalar highds() for
+narrow blocks.
+
+Constrain the scalar activity dimensions near the right and
+bottom frame boundaries to avoid out-of-bounds accesses.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+---
+ libavfilter/vf_xpsnr.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/libavfilter/vf_xpsnr.c b/libavfilter/vf_xpsnr.c
+index f838a1f206b..15bc3d2a1d1 100644
+--- a/libavfilter/vf_xpsnr.c
++++ b/libavfilter/vf_xpsnr.c
+@@ -194,7 +194,10 @@ static inline double calc_squared_error_and_weight (XPSNRContext const *s,
+         if (w_act > 12)
+             sa_act = s->dsp.highds_func(x_act, y_act, w_act, h_act, o_m0, o);
+         else
+-            highds(x_act, y_act, w_act, h_act, o_m0, o);
++            sa_act = highds(x_act, y_act,
++                            FFMIN(w_act, s->plane_width[0] - (int)offset_x - 3),
++                            FFMIN(h_act, s->plane_height[0] - (int)offset_y - 3),
++                            o_m0, o);
+     } else { /* <=HD highpass without downsampling */
+         for (int y = y_act; y < h_act; y++) {
+             for (int x = x_act; x < w_act; x++) {
+-- 
+2.54.1
+

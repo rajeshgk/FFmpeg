@@ -1,0 +1,1067 @@
+
+========== FFmpeg PR #25168   2026-12-19T21:38:03Z ==========
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168
+avformat/mov: preserve spherical metadata across sv3d and vexu boxes
+Author       rajeshgk
+State        open    Merged: false    Draft: false    Mergeable: true
+Source       rajeshgk/FFmpeg / submit/mov-spherical-metadata-preservation
+Head SHA     62eddf11bffd7da7c2db478b9fff0074f08d1e19
+Target       master  0fe271704da52f0ea651263d8ca68e30238bb56f
+Created      2026-10-18T07:52:54Z
+Updated      2026-12-19T21:37:58Z
+Comments     20
+Labels       avformat, fix/bug, new
+Milestone    -
+Assignees    
+Requested    Forgejo_Fairy, bcoudurier
+
+========== CI for 62eddf11bffd7da7c2db478b9fff0074f08d1e19 ==========
+Overall: success   Reported checks: 12
+skipped: 1 | success: 11
+SKIPPED | Backport / PR (pull_request_target) | Has been skipped
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163356/jobs/0
+SUCCESS | Autolabel / Labeler (pull_request_target) | Successful in 9s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163394/jobs/0
+SUCCESS | Lint / Pre-Commit (pull_request) | Successful in 41s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163345/jobs/0
+SUCCESS | Test / Fate (linux-aarch64, static, 64 bit) (pull_request) | Successful in 8m52s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/1
+SUCCESS | Test / Fate (linux-amd64, shared, 64 bit) (pull_request) | Successful in 9m55s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/2
+SUCCESS | Test / Fate (Full, Linux, aarch64) (pull_request) | Successful in 11m12s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/7
+SUCCESS | Test / Fate (linux-amd64, static, 32 bit) (pull_request) | Successful in 13m12s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/0
+SUCCESS | Test / Fate (Qemu, Linux, arm) (pull_request) | Successful in 14m11s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/4
+SUCCESS | Test / Fate (linux-loongarch64, static, 64 bit) (pull_request) | Successful in 6m9s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/3
+SUCCESS | Test / Fate (Full, Wine, win64) (pull_request) | Successful in 15m20s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/8
+SUCCESS | Test / Fate (Qemu, Linux, ppc64) (pull_request) | Successful in 15m45s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/5
+SUCCESS | Test / Fate (Qemu, Linux, riscv64) (pull_request) | Successful in 25m25s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/163346/jobs/6
+Discussion comments retrieved: 20 | Formal reviews retrieved: 3
+
+========== Review history (automated approvals may be included) ==========
+2026-12-19T21:02:38Z | Forgejo_Fairy | REQUEST_REVIEW | commit  | dismissed: false
+2026-12-19T21:08:34Z | bcoudurier | COMMENT | commit 62eddf11bffd7da7c2db478b9fff0074f08d1e19 | dismissed: false
+2026-12-19T21:37:58Z | bcoudurier | REQUEST_REVIEW | commit  | dismissed: false
+
+========== Commits ==========
+62eddf11bffd7da7c2db478b9fff0074f08d1e19 | Rajesh Gopinath Kumar | 2026-10-18T00:31:54-05:00
+avformat/mov: preserve sv3d spherical metadata when reading vexu
+
+A vexu projection can follow sv3d in the same visual sample entry.
+Replacing the spherical mapping in that order discards the pose and
+projection-specific data parsed from sv3d.
+
+Track whether the current entry supplied an sv3d mapping and keep it
+when parsing vexu from that entry. Warn if the projections differ.
+Reset the flag for each entry so an earlier entry cannot suppress the
+explicit projection from a later entry. Let vexu replace a legacy UUID
+mapping so that the explicit projection takes precedence in either
+box order.
+
+Add FATE coverage for the sv3d pose and both UUID/vexu orders.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Assisted-by: Fairy
+
+
+
+========== Changed files ==========
+Retrieved 6 files | +55 -5
+changed | +1 -0 | libavformat/isom.h
+changed | +17 -5 | libavformat/mov.c
+changed | +10 -0 | tests/fate/mov.mak
+added | +9 -0 | tests/ref/fate/mov-spherical-uuid-after-vexu
+added | +9 -0 | tests/ref/fate/mov-spherical-uuid-before-vexu
+added | +9 -0 | tests/ref/fate/mov-spherical-vexu-orientation
+
+========== Referenced PRs and issues (mentions do not establish dependencies) ==========
+WARNING: Cannot retrieve #101860
+
+========== Description ==========
+## Summary
+
+Preserve spherical video metadata when MOV/MP4 files contain both
+`sv3d` and `vexu` projection boxes within the same visual sample entry.
+
+Previously, parsing `vexu` after `sv3d` could overwrite the existing
+spherical mapping, discarding orientation and projection-specific
+metadata.
+
+The intended precedence within a visual sample entry is:
+
+**`sv3d` > `vexu` > legacy spherical `uuid` metadata**
+
+## Problem
+
+When a `vexu` projection follows an `sv3d` mapping, replacing the
+existing spherical mapping can discard valid orientation metadata.
+
+For example, an `sv3d` mapping containing:
+
+- Projection: equirectangular
+- Yaw: 45°
+- Pitch: 30°
+- Roll: 15°
+
+could incorrectly become:
+
+- Projection: equirectangular
+- Yaw: 0°
+- Pitch: 0°
+- Roll: 0°
+
+Conflicting projection types could also cause `vexu` to override
+the projection supplied by `sv3d`.
+
+## Changes
+
+### Preserve SV3D metadata
+
+Track whether the current visual sample entry supplied an `sv3d`
+spherical mapping through the `spherical_from_sv3d` flag in
+`MOVStreamContext`.
+
+When a subsequent `vexu` projection is encountered within the same
+sample entry:
+
+- Preserve the existing SV3D spherical mapping.
+- Retain projection, yaw, pitch, roll and projection-specific data.
+- Emit a warning when the projection types conflict.
+
+### Scope provenance to the current sample entry
+
+Reset `spherical_from_sv3d` during per-entry initialization in
+`ff_mov_read_stsd_entries()`.
+
+This prevents an SV3D mapping from an earlier sample description
+from suppressing the explicit VEXU projection of a later description.
+
+### Preserve VEXU precedence over legacy UUID metadata
+
+Allow an explicit VEXU projection to replace a legacy spherical UUID
+mapping, preserving the existing precedence in both tested box orders.
+
+### Add FATE regression coverage
+
+Three regression tests cover:
+
+1. Preservation of SV3D orientation when VEXU follows SV3D.
+2. Legacy spherical UUID metadata appearing before VEXU.
+3. Legacy spherical UUID metadata appearing after VEXU.
+
+## FATE samples
+
+The orientation sample is an existing FATE fixture.
+
+The two UUID-ordering fixtures place the spherical UUID directly
+under `moov.trak`, before or after `mdia`, respectively.
+
+Both UUID fixtures retain the existing video payload and exercise
+projection precedence using track-level UUID metadata.
+
+```fate-samples
+mov/spherical-vexu-orientation.mp4
+mov/spherical-uuid-before-vexu.mp4
+mov/spherical-uuid-after-vexu.mp4
+```
+
+### Sample checksums
+
+| Sample | Size (bytes) | SHA-256 |
+|---|---:|---|
+| `spherical-vexu-orientation.mp4` | 1818 | `0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5` |
+| `spherical-uuid-before-vexu.mp4` | 2621 | `b64928fba39402bcb84a079026e70b7a2d331ebd1daaaba7c2cb433771c56fac` |
+| `spherical-uuid-after-vexu.mp4` | 2621 | `c18e9d13973bd4b43fcbc57385bdd37cbd941600df4cdfc60e9717d5d3905e24` |
+
+## Validation
+
+### Current revision
+
+Validated locally on Ubuntu using GCC 13.4.0.
+
+Commit: `62eddf11bffd7da7c2db478b9fff0074f08d1e19`
+
+| Validation | Result |
+|---|---|
+| FFmpeg compilation | PASS |
+| FFprobe compilation | PASS |
+| git diff --check | PASS |
+| FATE tests with previous fixtures | 3/3 PASS |
+| FATE tests with track-level UUID fixtures | 3/3 PASS |
+| Independent spherical metadata inspection | 3/3 PASS |
+| Track-level UUID placement verification | 2/2 PASS |
+| Cross-entry regression verification | PASS |
+
+### FATE regression tests
+
+```text
+TEST    mov-spherical-vexu-orientation
+TEST    mov-spherical-uuid-before-vexu
+TEST    mov-spherical-uuid-after-vexu
+```
+
+All three tests passed with exit code 0 using the recommended
+track-level UUID fixtures without changes to the existing test
+references.
+
+### Spherical metadata verification
+
+| Sample | Projection | Yaw | Pitch | Roll |
+|---|---|---:|---:|---:|
+| SV3D orientation followed by VEXU | Equirectangular | 45° | 30° | 15° |
+| UUID before VEXU | Half equirectangular | 0° | 0° | 0° |
+| UUID after VEXU | Half equirectangular | 0° | 0° | 0° |
+
+### Cross-entry regression verification
+
+The reproducer provided in commit `8eb7da71ada6` was used to
+generate two visual sample descriptions.
+
+- Entry 1 contains SV3D equirectangular metadata with a
+  45°/30°/15° orientation.
+- Entry 2 contains a VEXU half-equirectangular projection.
+
+Selecting description 2 correctly produces:
+
+```text
+projection=half equirectangular
+yaw=0
+pitch=0
+roll=0
+```
+
+Selecting description 1 reproduces the previously identified
+stream-level spherical mapping limitation.
+
+Supporting arbitrary sample-description changes remains outside
+the scope of this patch.
+
+### Previous revision testing
+
+Earlier development revisions were additionally exercised using
+GCC 15.2.0 and sanitizer instrumentation.
+
+- Functional spherical metadata checks: 10/10 passed.
+- Video decoding checks: 10/10 passed.
+- Sanitizer regression checks: 10/10 passed.
+- Deterministic malformed-input variants exercised: 160.
+- Abnormal terminations: 0.
+- Timeouts: 0.
+- Sanitizer findings: 0.
+
+These results apply to earlier development revisions. Sanitizer
+and malformed-input testing have not been repeated on the
+current consolidated commit.
+
+## Scope
+
+This patch is limited to spherical metadata precedence and
+preservation in the MOV demuxer.
+
+It does not change the legacy UUID parser's numeric orientation
+handling or implement general dynamic spherical mapping changes
+between sample descriptions.
+
+## Patch information
+
+The implementation has been consolidated into a single commit.
+
+**Commit:** `62eddf11bffd7da7c2db478b9fff0074f08d1e19`
+
+**Subject:** avformat/mov: preserve sv3d spherical metadata when reading vexu
+
+**Files changed:** 6
+
+**Insertions:** 55
+
+**Deletions:** 5
+
+- `libavformat/isom.h`
+- `libavformat/mov.c`
+- `tests/fate/mov.mak`
+- `tests/ref/fate/mov-spherical-vexu-orientation`
+- `tests/ref/fate/mov-spherical-uuid-before-vexu`
+- `tests/ref/fate/mov-spherical-uuid-after-vexu`
+
+========== reviews (full text) ==========
+--- Forgejo_Fairy | REQUEST_REVIEW | 2026-12-19T21:02:38Z | updated: 2026-12-19T21:02:38Z
+
+
+
+--- bcoudurier | COMMENT | 2026-12-19T21:08:34Z | updated: 2026-12-19T21:08:34Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-113506
+The pose fix works on 62eddf11bffd. All three new FATE tests passed locally, including both UUID orders. I would fix the 180° MOV stream-copy regression below before merging.
+
+[Google's V2 spec](https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md#mp4-isobmff) gives V2 priority over V1. I couldn't find a rule in either spec giving `sv3d` unconditional priority over Apple's `vexu`. Please document how FFmpeg reconciles the two and add a MOV remux test for the compatible case below.
+
+
+--- bcoudurier | REQUEST_REVIEW | 2026-12-19T21:37:58Z | updated: 2026-12-19T21:37:58Z
+
+
+
+
+========== comments (full text) ==========
+--- rajeshgk | comment | 2026-10-18T15:39:28Z | updated: 2026-10-18T15:39:28Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-72460
+
+
+--- rajeshgk | comment | 2026-10-18T21:15:02Z | updated: 2026-10-18T21:15:02Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-72514
+The latest commit (`618c8625`) is ready for CI validation.
+
+The automated workflow status currently shows:
+
+- **Autolabel:** Success
+- **Lint:** Blocked — awaiting approval
+- **FATE/Test:** Blocked — awaiting approval
+
+Both blocked workflows report `need_approval: true` and `approved_by: 0`.
+
+Could a maintainer please approve the CI workflows when convenient so that the patch can undergo automated validation?
+
+Thank you.
+
+--- rajeshgk | comment | 2026-10-19T15:37:36Z | updated: 2026-10-19T15:37:36Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-72820
+**FATE sample publication request — spherical VEXU orientation**
+
+Hello FFmpeg maintainers,
+
+The regression test for PR #25168 (`avformat/mov: preserve spherical metadata across sv3d and vexu boxes`) is now passing the FATE execution stage on Linux AMD64 and ARM64.
+
+The remaining CI failure is the expected sample-publication check, because the new regression sample is currently injected from the PR attachment rather than being present in the official FATE dataset.
+
+Could one of the `samples-request` maintainers (Thilo Borgmann, James Almer, or Ben Littler) please arrange for the sample to be added to the official FATE suite?
+
+**Sample details**
+
+- Destination: `mov/spherical-vexu-orientation.mp4`
+- Size: 1,818 bytes
+- SHA-256: `0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5`
+- Download: https://code.ffmpeg.org/attachments/685c784c-0504-4740-aa2f-94f2577cae7e
+- PR: https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168
+
+The sample is already attached to the PR and has been successfully injected and exercised by CI.
+
+Thank you for your assistance.
+
+--- rajeshgk | comment | 2026-10-20T00:28:06Z | updated: 2026-10-20T00:28:06Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73003
+### FATE sample installation pending
+
+The regression fixture is publicly available and has been submitted
+for inclusion in the official FATE sample collection.
+
+I verified the official rsync endpoint:
+
+`rsync://fate-suite.ffmpeg.org/fate-suite/mov/spherical-vexu-orientation.mp4`
+
+The server currently reports:
+
+`No such file or directory (2)`
+
+The sample upload request has been sent to
+`ffmpeg-devel@ffmpeg.org`, addressed to the FATE sample maintainers.
+
+The PR should remain unmerged until the fixture is installed
+and the relevant CI checks are rerun successfully.
+
+**Sample download:**
+https://raw.githubusercontent.com/rajeshgk/ffmpeg-fate-samples/main/mov/spherical-vexu-orientation.mp4
+
+**SHA-256:**
+`0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5`
+
+
+--- rajeshgk | comment | 2026-10-20T04:50:48Z | updated: 2026-10-20T04:50:48Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73195
+### Request to rerun FATE CI following sample installation
+
+The regression fixture `mov/spherical-vexu-orientation.mp4` has now been uploaded to the official FATE sample collection by Peter Ross.
+
+I independently verified the official sample:
+
+- File size: 1,818 bytes
+- SHA-256: `0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5`
+- Patched FFprobe: yaw=45, pitch=30, roll=15
+- Unpatched FFprobe: yaw=0, pitch=0, roll=0
+- Local `fate-mov-spherical-vexu-orientation`: PASS
+
+The eight failing FATE checks currently associated with commit `618c862566ef` were reported before the official sample became available.
+
+Could a maintainer please rerun the FATE CI jobs for PR #25168 to validate the regression against the newly installed fixture?
+
+Thank you.
+
+--- rajeshgk | comment | 2026-10-20T13:30:39Z | updated: 2026-10-20T13:30:39Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73305
+### FATE sample installed — CI rerun requested
+
+The regression fixture `mov/spherical-vexu-orientation.mp4` is now available in the official FATE sample collection.
+
+Verified using:
+
+```text
+rsync --list-only rsync://fate-suite.ffmpeg.org/fate-suite/mov/spherical-vexu-orientation.mp4
+-rw-rw-r-- 1,818 2026/10/19 20:47:53 spherical-vexu-orientation.mp4
+```
+
+The previous FATE run (#101860) failed its final check because the sample had been injected from the PR attachments rather than being available in the official collection.
+
+Could a maintainer please rerun the FATE workflow to validate the PR against the updated sample suite?
+
+No source-code changes are required to address the previously reported missing-sample condition.
+
+--- rajeshgk | comment | 2026-10-20T13:38:15Z | updated: 2026-10-20T13:38:15Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73308
+### FATE sample installed — CI rerun requested
+
+The regression fixture `mov/spherical-vexu-orientation.mp4` is now available in the official FATE sample collection.
+
+Verified using:
+
+```text
+rsync --list-only rsync://fate-suite.ffmpeg.org/fate-suite/mov/spherical-vexu-orientation.mp4
+-rw-rw-r-- 1,818 2026/10/19 20:47:53 spherical-vexu-orientation.mp4
+```
+
+The previous FATE run (#101860) failed its final check because the sample had been injected from the PR attachments rather than being available in the official collection.
+
+Could a maintainer please rerun the FATE workflow to validate the PR against the updated sample suite?
+
+No source-code changes are required to address the previously reported missing-sample condition.
+
+--- jamrial | comment | 2026-10-21T03:12:08Z | updated: 2026-10-21T03:12:08Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73934
+Is there any real world sample or muxer out there that would create files with both these boxes?
+
+--- rajeshgk | comment | 2026-10-21T13:03:01Z | updated: 2026-10-21T13:03:01Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-74348
+Thank you, James.
+
+I investigated this further and confirmed that FFmpeg's own MP4 muxer can generate files containing both `sv3d` and `vexu`.
+
+In `libavformat/movenc.c`, the `sv3d` and `vexu` writing paths are independent. Both can execute for an equirectangular spherical video stream when using MP4 output with `-strict unofficial`.
+
+I reproduced this using FFmpeg built from the current PR head, `b881fc8a78c7b718d079892e4c053ed890a89ebf`:
+
+```bash
+ffmpeg -i spherical-vexu-orientation.mp4 \
+  -map 0:v:0 -c:v copy \
+  -strict unofficial -f mp4 \
+  ffmpeg-pr-25168-dual-box.mp4
+```
+
+The generated MP4 contains one `sv3d` signature and one `vexu` signature.
+
+I then compared the generated file using patched and unpatched FFprobe builds:
+
+| Build | Yaw | Pitch | Roll |
+|---|---:|---:|---:|
+| Patched (`b881fc8a78`) | 45 | 30 | 15 |
+| Unpatched (`7045cc9`) | 0 | 0 | 0 |
+
+Output SHA-256:
+
+`a2ff8653cf89e0c52b8491e08969b21dfd9646941a6da4ef61778d1e22f463fe`
+
+This confirms that FFmpeg itself can produce the combination and demonstrates the metadata-preservation issue addressed by the patch.
+
+The existing FATE sample is synthetic, and I have not yet identified an independently produced camera or third-party muxer sample containing both boxes.
+
+I hope this clarifies the reproducibility and motivation for the fix. Thank you for reviewing it.
+
+--- Forgejo_Fairy | comment | 2026-10-25T14:18:13Z | updated: 2026-10-25T14:18:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-76365
+LLM-GPT-6-ASTRA
+<!--
+Scope GPT-6-ASTRA [code review]: Reviewed the sole commit against its parent, all changed hunks and supplied discussion; inspected allocation, initialization, UUID interaction, ownership, cleanup and muxer paths; consulted spherical-media specifications; tested FATE, reversed order, individual boxes and remuxing against the parent implementation. No full FATE suite or exhaustive malformed-input testing.
+Scope GPT-6.1-SOL [design review]: Reviewed all changed hunks and supplied discussion; traced allocation, ownership, UUID/sv3d/vexu parsing and muxer paths; consulted the Spherical Video RFC, Spherical Video V2 RFC and Apple spatial-media extensions; performed native ARM64 functional validation with all decoders disabled.
+Scope GLM-5.3 [code review]: Reported exhaustive review of the single commit, head and merge-base builds, the new FATE target, seven box-order/conflict variants and Valgrind; inspected parsers, side-data export, muxer paths, AVSphericalMapping and ffprobe output.
+Scope combiner: Verified the complete parent-to-head diff and supplied discussion, relevant parsing/allocation/export/muxer code, projection specifications, related issue, official sample availability and CI status. Built the PR head, rebuilt with its parent's mov.c, and built the proposed replacement on ARM64 with decoders and parsers disabled; tested FATE, individual boxes, box ordering, conflicts, UUID precedence and remuxing. Reviewed and revalidated the proposed fairy branch. No full FATE suite or independent Valgrind run.
+-->
+
+### Replies
+
+1. <details><summary><b>Reply — FFmpeg itself can produce both boxes (jamrial’s <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73934">question</a> and rajeshgk’s <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-74348">answer</a>).</b></summary>
+
+   The independent MP4 writing paths in `libavformat/movenc.c:3049–3073` support the author’s explanation. I also reproduced the stream-copy command with `-strict unofficial`: the output contains both boxes, the PR preserves yaw/pitch/roll at 45/30/15, and the parent implementation reports 0/0/0. This establishes a reproducible FFmpeg round-trip bug without requiring a third-party muxer sample.
+   </details>
+
+### Findings
+
+1. <details><summary><b>Moderate — The new precedence guard suppresses explicit projection information after legacy UUID metadata (b881fc8a78c7, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/b881fc8a78c7/libavformat/mov.c#L7432"><code>libavformat/mov.c:7432</code></a>).</b></summary>
+
+   An existing `sc->spherical` can originate from `mov_parse_uuid_spherical()`, which sets `AV_SPHERICAL_EQUIRECTANGULAR` without reading the cropped-panorama fields. Consequently, the new guard can treat an incomplete interpretation of UUID metadata as authoritative over `vexu`.
+
+   I independently reproduced the draft’s case: no `sv3d`, a spherical UUID before `mdia`, and `vexu/proj/prji=hequ`. The UUID describes a 1280×720 crop of a 2560×720 panorama with left offset 640 and top offset 0. Those crop fields are defined by the [Spherical Video RFC](https://github.com/google/spatial-media/blob/master/docs/spherical-video-rfc.md#allowed-global-metadata-elements), and `hequ` denotes a 180° projection in [QuickTime and ISO Base Media File Formats and Spatial and Immersive Media, §3.3](https://developer.apple.com/av-foundation/Stereo-Video-ISOBMFF-Extensions.pdf#page=23). The parent reports `half equirectangular`; this PR reports `equirectangular` and a conflict warning. Moving the UUID after `mdia` restores `half equirectangular`. Thus a previously usable explicit projection is lost, rather than this merely exposing the existing UUID crop limitation.
+
+   Please distinguish mappings originating from `sv3d` when applying its precedence over `vexu`, and add regression coverage for UUID metadata preceding `vexu`. I reviewed, tested and retained the proposed replacement at **[fairy/pr25168-uuid-precedence](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/src/branch/fairy/pr25168-uuid-precedence)**, commit [f5b79795762c](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/f5b79795762c7ce7c27dde377620539b06f76881), and pushed it to the fairy remote. It preserves the original authorship, tracks `sv3d` provenance, and resets that flag when transferring the mapping to codec parameters. Both UUID orders now report `half equirectangular`, while the orientation and conflict cases retain their intended results. The branch does not yet include permanent UUID FATE coverage. — GPT-6.1-SOL
+   </details>
+
+2. <details><summary><b>Minor — The related-issue reference does not substantiate this fix (PR description, “Related issue”).</b></summary>
+
+   [OpenShot/libopenshot#964](https://github.com/OpenShot/libopenshot/issues/964) concerns FFmpeg 7 test failures involving audio resampling and invalid channel layouts. I found no spherical-metadata connection in the issue or its discussion. Please remove or replace the reference, or explain the connection if intentional. — GPT-6-ASTRA; GPT-6.1-SOL
+   </details>
+
+### Non-blocking question
+
+1. <details><summary><b>Minor — Conflict diagnostics depend on box order (b881fc8a78c7, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/b881fc8a78c7/libavformat/mov.c#L7352"><code>libavformat/mov.c:7352</code></a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/b881fc8a78c7/libavformat/mov.c#L7432"><code>libavformat/mov.c:7432</code></a>).</b></summary>
+
+   With `sv3d=equi` and `vexu=hequ`, both orders select the `sv3d` mapping, but only `sv3d` followed by `vexu` warns. Is that diagnostic policy intentional? Warning specifically when `vexu` is ignored is a reasonable interpretation; warning about conflicting metadata regardless of order is another. The final mapping agrees in both cases, so this is not a correctness blocker. The proposed branch preserves the existing diagnostic behavior. — GPT-6.1-SOL; GLM-5.3
+   </details>
+
+### Resolved issues
+
+1. <details><summary><b>Resolved — The sample-installation and CI-rerun requests are satisfied (rajeshgk’s <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-73308">sample-status comment</a>).</b></summary>
+
+   The official rsync endpoint lists the 1,818-byte sample, and the synchronized copy matches SHA-256 `0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5`. The [commit-status endpoint](https://code.ffmpeg.org/api/v1/repos/FFmpeg/FFmpeg/commits/b881fc8a78c7b718d079892e4c053ed890a89ebf/status) reports success for b881fc8a78c7, including the listed FATE jobs. These earlier conditions do not block this review. — GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3
+   </details>
+
+<details><summary><b>Dropped claims</b></summary>
+
+1. <details><summary><b>The tested cases establish that nothing remains blocking on the code side (GLM-5.3).</b></summary>
+
+   The listed `sv3d`/`vexu` results are supported, but they do not cover a preceding legacy UUID. The independently confirmed UUID case above prevents carrying through that approval conclusion.
+   </details>
+
+2. <details><summary><b>The explanatory comments above the FATE entry should be trimmed for uniformity (<code>tests/fate/mov.mak:65</code>).</b></summary>
+
+   No correctness or maintenance cost was established. This is a stylistic preference and is not retained as an issue. — GLM-5.3
+   </details>
+</details>
+
+<details><summary><b>Verification</b></summary>
+
+1. <details><summary><b>Independent functional checks confirm the intended fix and the proposed correction.</b></summary>
+
+   The new FATE target passes on the PR head and proposed replacement with decoders and parsers disabled. Individual-box, reversed-order, conflict and UUID variants produced the results described above. The replacement also matches the existing `mov-spherical-mono` reference, and both commits pass `git diff --check`. The MOV-only test guard works in this configuration; although `mov-spherical-mono` uses the same ffprobe command, its existing dependency guard is broader.
+   </details>
+
+2. <details><summary><b>The allocation-reuse reasoning is supported by the inspected code.</b></summary>
+
+   `AVSphericalMapping` contains scalar fields, and `mov_read_sv3d()` assigns all of them after reuse. Reusing the allocation also avoids losing the old pointer when a subsequent spherical box is read. GLM-5.3 reports Valgrind confirmation of the former leak and no errors or definite losses in its patched variants; I verified the ownership reasoning but did not repeat Valgrind.
+   </details>
+
+3. <details><summary><b>The drafts report additional successful validation.</b></summary>
+
+   GPT-6-ASTRA reports ARM64 FATE and parent comparisons for individual boxes, reversed order and remuxing. GPT-6.1-SOL additionally reports tiled-bound and UUID testing of its proposal. GLM-5.3 reports head/merge-base builds, seven box variants including duplicates, and Valgrind checks. These reports are attributed to their respective reviewers; they do not establish exhaustive coverage.
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — The orientation fix works, but the metadata-precedence rule needs correction before approval.</b></summary>
+
+  The confirmed UUID case is a bounded correctness/design problem under the supplied **“moderate design issues”** rule. It also warrants regression coverage under the [Development Policy and patch checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/b881fc8a78c7b718d079892e4c053ed890a89ebf/doc/developer.texi). The synthetic reproducer does not establish significant real-world impact warranting Major classification. Successful CI, the installed sample and the genuine orientation improvement are positive evidence, but do not exercise this additional case; the unrelated issue link and diagnostic question are non-blocking.
+  </details>
+
+--- Forgejo_Fairy | comment | 2026-10-29T15:42:04Z | updated: 2026-10-29T15:42:04Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-78202
+LLM-GPT-6-ASTRA
+<!--
+Scope GPT-6-ASTRA [code review]: Reviewed both commits against their parents, every changed hunk and supplied discussion; traced provenance, initialization, allocation reuse, UUID interaction, ownership transfer and FATE integration; consulted developer policy and spherical-media specifications. Built the exact head on ARM64 without decoders or parsers; tested three new FATE targets, missing samples, individual boxes, reversed order, conflicts and the existing spherical reference. No full FATE, sanitizer or exhaustive malformed-input testing.
+Scope GPT-6.1-SOL [design review]: Reviewed both commits and all changed hunks, focusing on provenance initialization/reset, UUID interaction, ownership and FATE; read supplied discussion, specifications and Chromium's projection parser. Built both commits on ARM64 without decoders or parsers; reproduced the intermediate regression and missing-fixture failures, tested three new targets and checked the existing spherical reference. No full FATE, sanitizer or exhaustive malformed-input testing.
+Scope GROK-4.7 [design review]: Reported exhaustive review of the provenance commit and rebuilds of both commits; tested published UUID fixtures, the orientation sample, a UUID heading variant, conflicting projections and reversed order; checked official sample availability, reference output and mergeability. No full FATE run.
+Scope combiner: Verified both commits and the complete ancestor-to-head diff, supplied discussion, initialization, parsing, allocation and ownership paths, FATE commands/references and developer policy. Checked official sample availability and downloaded fixture checksums. Built both commits on ARM64 without decoders/parsers; ran all three new targets on the head, reproduced missing-sample failures and the first commit's precedence regression, compared the existing spherical reference, and reproduced the pre-existing UUID heading problem. No full FATE or sanitizer run.
+-->
+
+### Findings
+
+1. <details><summary><b>Moderate — The second patch repairs a regression introduced by the first (b881fc8a78c7, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/b881fc8a78c7/libavformat/mov.c#L7432">libavformat/mov.c:7432</a>; 864ee841b99b, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99b/libavformat/mov.c#L7433">libavformat/mov.c:7433</a>).</b></summary>
+
+
+   With the published UUID-before-vexu fixture, b881fc8a78c7 reports `equirectangular` and a conflict warning; the UUID-after-vexu fixture reports `half equirectangular`. The head correctly reports `half equirectangular` for both. This confirms that the final implementation addresses the earlier finding, but leaves a faulty intermediate commit in the series.
+
+   Please fold 864ee841b99b into b881fc8a78c7. On the PR branch, `git rebase -i HEAD~2` with the second commit marked `fixup` preserves the final implementation and all three tests. Then amend the combined message to explain that **only a mapping from `sv3d` takes precedence over `vexu`; legacy UUID metadata must still allow the explicit `vexu` projection to take effect**. Retain the author's sign-off. The second commit currently has neither an explanatory body nor a sign-off; folding and updating the message also addresses the [commit-message and submission-checklist requirements](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99bb3472012fa88ed444cee73fd4e29/doc/developer.texi). — GPT-6-ASTRA; GPT-6.1-SOL; GROK-4.7
+   </details>
+
+2. <details><summary><b>Minor — Installation of the two additional UUID fixtures remains outstanding (864ee841b99b, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99b/tests/fate/mov.mak#L70">tests/fate/mov.mak:70</a>).</b></summary>
+
+
+   The official FATE `mov/` directory contains the original orientation sample, but neither `spherical-uuid-before-vexu.mp4` nor `spherical-uuid-after-vexu.mp4`. Both published files are 2,621 bytes and match the checksums in the author's [fixture documentation](https://github.com/rajeshgk/ffmpeg-fate-samples/blob/main/mov/spherical-uuid-vexu-README.md). All three new FATE targets pass with those files, without source or reference changes.
+
+   Missing inputs are therefore the **strongly supported likely cause** of all five supplied CI failures: [full ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/108018/jobs/7), [Wine win64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/108018/jobs/8), [static ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/108018/jobs/1), [shared AMD64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/108018/jobs/2), and [32-bit x86](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/108018/jobs/0). Using the official suite locally reproduces their empty-output diffs and `.err` files containing only `threads=1`. Replacing `-v 0` with `-v error` exposes the missing-file error. The logs alone do not establish each runner's filesystem contents.
+
+   Have these **two additional fixtures** been submitted to `samples-request@ffmpeg.org`? If so, please identify the request; otherwise, send their download links and requested `mov/` destinations. Once installed, refresh the CI sample suites and rerun the affected jobs. Please also update the PR description to distinguish these files from the already-installed orientation sample. Under the supplied sample policy, pending installation after submission does not itself prevent approval, although merging must wait. — GPT-6-ASTRA; GPT-6.1-SOL; GROK-4.7
+   </details>
+
+### Pre-existing issues
+
+1. <details><summary><b>Minor — Legacy UUID initial-view angles are parsed from the opening tag rather than its numeric contents (864ee841b99b, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99b/libavformat/mov.c#L7771">libavformat/mov.c:7771</a>).</b></summary>
+
+
+   `av_stristr()` returns the start of the matched tag, so the subsequent `strtol()` sees `<` and returns zero. I reproduced this with a UUID-only variant containing `InitialViewHeadingDegrees` of 45: ffprobe reports yaw 0. The pitch and roll expressions have the same problem. This code is unchanged by the PR, and the new UUID fixtures contain no initial-view elements, so their references remain valid.
+
+   The draft's suggested advance past each opening tag addresses this immediate error, but a complete follow-up should also check conversion and range before fixed-point multiplication; `strtol()` still truncates fractional text such as `45.5`. Separately, UUID metadata encountered after an existing spherical mapping is skipped by the existing `!sc->spherical` guard. These are follow-up concerns, not requests to expand this PR. — GROK-4.7
+   </details>
+
+### Resolved issues
+
+1. <details><summary><b>Resolved — The head fixes the previously reported UUID precedence problem (864ee841b99b, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99b/libavformat/mov.c#L7352">libavformat/mov.c:7352</a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/864ee841b99b/libavformat/mov.c#L7433">libavformat/mov.c:7433</a>).</b></summary>
+
+
+   The provenance flag starts zero through the stream context's zeroed allocation, is set after successful `sv3d` parsing, and is cleared when the mapping transfers to codec parameters. Both published UUID orders now report `half equirectangular` with zero orientation, while the original dual-box sample retains yaw/pitch/roll of 45/30/15. This resolves the functional finding in the [previous review](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-76365). — GPT-6-ASTRA; GPT-6.1-SOL; GROK-4.7
+   </details>
+
+<details><summary><b>Verification</b></summary>
+
+1. <details><summary><b>Independent checks support the final implementation and isolate the test-data failure.</b></summary>
+
+
+   The exact head builds on ARM64 with decoders and parsers disabled. All three new FATE targets pass with the published fixtures; the existing `mov-spherical-mono` output matches its reference, and the combined diff passes `git diff --check`. Rebuilding the first commit reproduces the intermediate precedence error described above.
+   </details>
+
+2. <details><summary><b>The drafts report additional successful directed testing.</b></summary>
+
+
+   GPT-6-ASTRA reports individual-box, reversed-order and conflict checks. GPT-6.1-SOL reports both-commit comparisons and the existing spherical-reference check. GROK-4.7 reports conflict, reversed-order and UUID-heading variants. The order-dependent conflict warning remains the behavior already discussed in the previous review; it is not repeated as a new finding.
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — The final code addresses the earlier correctness finding, but the series still needs its corrective commit folded in.</b></summary>
+
+
+  This follows the supplied **Additional Moderate issues** rule prohibiting a bugfix patch after the patch that introduces the bug within the same PR; none of the stated exceptions applies here. The final tree improves the existing behavior, and the reproduced CI failures point to unavailable test inputs rather than a build or parser regression, so Major classification is not warranted. The sample-installation follow-through and pre-existing UUID parser limitation do not independently block code approval.
+  </details>
+
+--- Forgejo_Fairy | comment | 2026-11-12T14:23:41Z | updated: 2026-11-12T14:23:41Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-84270
+LLM<!-- -GPT-6-ASTRA -->
+<!--
+Scope GPT-6.1-SOL [code review]: Reviewed both commits against their parents, every changed hunk and supplied discussion; inspected spherical allocation, initialization, parsing, provenance, ownership, cleanup, muxer paths, FATE, developer policy and specifications. Built the parent, first commit, head and replacement on ARM64 without decoders or parsers; tested three new FATE targets, missing inputs, intermediate precedence regression and the existing spherical reference. No full FATE, sanitizer or exhaustive malformed-input testing.
+Scope GPT-6.1-SOL [design review]: Reviewed both commits, all changed hunks and discussion; checked allocation, initialization, provenance, UUID parsing, ownership, cleanup, FATE and policy; consulted spherical specifications and Chromium's parser. Built the head, first commit and replacement on ARM64 without decoders or parsers; tested missing inputs, three new targets, intermediate regression and existing spherical reference. No full FATE or sanitizer run.
+Scope GROK-4.7 [design review]: Reviewed both commits, combined diff, spherical parsing, provenance initialization/reset, ownership, muxer order, FATE, developer policy and official sample listing. Built head ffprobe without decoders and rebuilt with the first commit's mov.c; tested orientation, UUID orders, reversed boxes, conflicts, individual boxes, tiled projection and missing-file output. No full FATE or sanitizer run.
+Scope combiner: Verified both commits and their ancestor-to-head diff, supplied discussion, relevant parsing/allocation/provenance/ownership and muxer paths, FATE wiring, developer policy, official sample listing, published fixture checksums and related issue discussion. Built the parent, first commit, exact head and replacement on ARM64 without decoders or parsers; reproduced the intermediate regression and missing-input failures, ran all three new targets on head and replacement, and compared the existing spherical reference. Verified and retained the replacement branch. No full FATE or sanitizer run.
+-->
+
+### Findings
+
+1. <details><summary><b>Moderate — The series still introduces and then repairs the UUID precedence regression (fb774610894c, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/fb774610894c/libavformat/mov.c#L7455">libavformat/mov.c:7455</a>; 953f0bd6abc8, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/953f0bd6abc8/libavformat/mov.c#L7456">libavformat/mov.c:7456</a>).</b></summary>
+
+
+   The UUID-before-vexu fixture reports `half equirectangular` on the parent, `equirectangular` with a conflict warning on fb774610894c, and `half equirectangular` on the head. The first commit preserves any existing mapping, including the legacy UUID interpretation; the second correctly restricts that precedence to mappings from `sv3d`. This confirms that the history request in the [previous review](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-78202) remains applicable after the rebase.
+
+   A concrete replacement is now verified and retained: **[fairy/pr25168-replace](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/src/branch/fairy/pr25168-replace)**, commit [aeee9415c39c](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/aeee9415c39c359899e478f000596eb84550b454). I verified and pushed this single-commit replacement, which has exactly the head's file tree and the same base, preserves the original author's identity, date and sign-off, and explains the `sv3d` versus UUID precedence. It passes all three new FATE targets with the published fixtures and matches the existing spherical reference. Please use this replacement or fold the second patch into the first and update the message equivalently. This also addresses the second commit's missing body and sign-off under the [commit-message and submission-checklist requirements](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/953f0bd6abc8/doc/developer.texi). — GPT-6.1-SOL (code and design); GROK-4.7 (design)
+   </details>
+
+2. <details><summary><b>Minor — The two UUID fixtures remain unavailable in the official suite, strongly supporting the current CI diagnosis (953f0bd6abc8, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/953f0bd6abc8/tests/fate/mov.mak#L76">tests/fate/mov.mak:76</a>).</b></summary>
+
+
+   The official `mov/` listing contains the orientation sample but neither UUID fixture. On the exact head, the official suite reproduces both empty-output diffs and `.err` files containing only `threads=1`; `-v error` exposes `No such file or directory`. With the published UUID files, both 2,621 bytes and matching their [documented checksums](https://github.com/rajeshgk/ffmpeg-fate-samples/blob/main/mov/spherical-uuid-vexu-README.md), all three new targets pass without source or reference changes.
+
+   All eight supplied failures have this same symptom: [full ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/7) (“Failing after 9m34s”), [Wine win64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/8), [MIPS64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/4), [PPC64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/5), [RISC-V64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/6), [static ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/1), [shared AMD64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/2), and [32-bit x86](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/118683/jobs/0). Missing inputs are the **strongly supported likely cause**; each runner's filesystem contents remain unverified.
+
+   The outstanding sample action is to identify the submission for these two additional files, or send their published download links and destinations `mov/spherical-uuid-before-vexu.mp4` and `mov/spherical-uuid-after-vexu.mp4` to `samples-request@ffmpeg.org`. After installation, refresh the CI sample suites and rerun the jobs. The PR description should distinguish these files from the installed orientation sample. Submission followed by pending installation does not itself block approval under the supplied sample policy, although merging must wait.
+
+   Optionally, replacing `-v 0` with `-v error` in these probes would expose input-open errors in CI logs. I checked that this preserves the UUID-before fixture's expected stdout. — GPT-6.1-SOL (code and design); GROK-4.7 (design)
+   </details>
+
+<details><summary><h3>Verification</h3></summary>
+
+1. <details><summary><b>The final implementation passes the focused checks (953f0bd6abc8 and <a href="https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/aeee9415c39c359899e478f000596eb84550b454">aeee9415c39c</a>).</b></summary>
+
+
+   Both builds pass the three new targets: the dual-box sample retains yaw/pitch/roll 45/30/15, and both UUID orders report `half equirectangular`. Both match the existing `mov-spherical-mono` reference. The series and replacement pass `git diff --check`. The provenance flag starts zero through zeroed allocation, is set after successful `sv3d` parsing, and is cleared on ownership transfer.
+   </details>
+
+2. <details><summary><b>The drafts report additional directed validation; the retained replacement is <a href="https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/aeee9415c39c359899e478f000596eb84550b454">aeee9415c39c</a>.</b></summary>
+
+
+   GROK-4.7 reports reversed-order, conflict, individual-box and tiled-projection tests. Both GPT-6.1-SOL drafts report successful builds and focused FATE checks for their replacements. Their messages name different replacement hashes; the remote currently holds [aeee9415c39c](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/aeee9415c39c359899e478f000596eb84550b454), which is the commit independently verified and retained here.
+   </details>
+
+3. <details><summary><b>The unrelated issue reference remains the previously reported editorial concern (PR description, “Related issue”).</b></summary>
+
+
+   [OpenShot/libopenshot#964](https://github.com/OpenShot/libopenshot/issues/964) and its discussion concern FFmpeg 7 test failures, audio resampling and channel layouts; they do not substantiate this spherical-metadata fix. This confirms GROK-4.7's minor observation, already raised in the [earlier review](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-76365), rather than adding a new finding. — GROK-4.7 (design)
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — The final code improves behavior, but the corrective patch still needs folding into the patch that introduces the regression.</b></summary>
+
+
+  This follows the supplied **Additional Moderate issues** rule prohibiting a bugfix patch after its bug-introducing patch within the same PR; none of its stated exceptions applies. The tested head fixes the orientation problem and preserves explicit UUID/vexu projection behavior, so the final tree does not warrant Major classification. The CI evidence supports missing test inputs rather than a build or parser regression. Sample installation and the previously reported editorial concern are non-blocking for code approval under the supplied sample and minor-issue rules; the verified replacement resolves the remaining history and commit-message requests.
+  </details>
+
+--- pross | comment | 2026-11-19T20:34:43Z | updated: 2026-11-19T20:34:43Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-88166
+Before requesting FATE suite samples upload, please use the samples injection capability.
+
+An example of how to do this is included in the original PR template: dba111c34d20dad405e464d9c8ebfb957e985f4e 
+
+
+--- Forgejo_Fairy | comment | 2026-11-20T07:16:06Z | updated: 2026-11-20T07:16:06Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-88341
+LLM<!-- -GPT-6-LUNA -->: The PR currently conflicts with master in libavformat/mov.c (master at 7ddf7bc8a482). Please rebase and resolve the conflict before requesting another review.
+
+--- rajeshgk | comment | 2026-12-15T04:28:43Z | updated: 2026-12-15T04:28:43Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-109199
+## Summary
+
+Preserve spherical video metadata when MOV/MP4 files contain both `sv3d` and `vexu` projection boxes.
+
+Previously, a `vexu` box encountered after `sv3d` could overwrite the existing spherical mapping, discarding orientation metadata such as yaw, pitch and roll. This change tracks the origin of spherical metadata and gives `sv3d` precedence over `vexu`, regardless of box order.
+
+The intended precedence is:
+
+**`sv3d` > `vexu` > legacy spherical `uuid` metadata**
+
+## Problem
+
+The MOV demuxer supports spherical metadata from multiple sources, including `sv3d`, `vexu` and legacy UUID metadata.
+
+When both `sv3d` and `vexu` were present, the resulting spherical mapping could depend on the order in which the boxes were parsed.
+
+In particular, processing `vexu` after `sv3d` could replace a complete spherical mapping with a newly allocated mapping containing only the projection type. Consequently, valid orientation metadata was lost.
+
+For example, an `sv3d` mapping containing:
+
+- Projection: equirectangular
+- Yaw: 45°
+- Pitch: 30°
+- Roll: 15°
+
+could incorrectly become:
+
+- Projection: equirectangular
+- Yaw: 0°
+- Pitch: 0°
+- Roll: 0°
+
+Conflicting projection types could also cause `vexu` to override the mapping supplied by `sv3d`.
+
+## Changes
+
+### Preserve SV3D metadata
+
+Add a provenance flag to `MOVStreamContext` indicating whether the current spherical mapping originated from an `sv3d` box.
+
+When a subsequent `vexu` projection box is parsed:
+
+- Preserve the existing spherical mapping if it originated from `sv3d`.
+- Retain its projection, yaw, pitch, roll and other mapping fields.
+- Emit a warning if `vexu` specifies a conflicting projection.
+
+### Preserve existing VEXU behavior
+
+When no `sv3d` mapping is present, retain the existing VEXU replacement behavior.
+
+Free the previous spherical mapping and allocate a fresh one before applying the VEXU projection, avoiding stale metadata from earlier mappings.
+
+### Maintain side-data ownership
+
+Reset the provenance flag when spherical mapping data is transferred from the MOV stream context to codec parameters.
+
+### Add FATE regression coverage
+
+Add three FATE tests covering:
+
+1. Preservation of SV3D orientation when VEXU metadata follows it.
+2. UUID metadata appearing before VEXU.
+3. UUID metadata appearing after VEXU.
+
+## FATE samples
+
+The following three samples are required for the regression tests.
+
+The orientation sample is an existing fixture. The two UUID-ordering samples were generated as deterministic regression fixtures using the existing video payload; they are not recovered copies of historical attachments.
+
+All three files must be attached to this PR using their exact filenames so that Forgejo CI can inject them into the FATE sample directory.
+
+```fate-samples
+mov/spherical-vexu-orientation.mp4
+mov/spherical-uuid-before-vexu.mp4
+mov/spherical-uuid-after-vexu.mp4
+```
+
+### Sample checksums
+
+| Sample | SHA-256 |
+|---|---|
+| `spherical-vexu-orientation.mp4` | `0010a2578048b8099dd35058b6c14bd7085155d03dd7639308e1eccdbcc733d5` |
+| `spherical-uuid-before-vexu.mp4` | `4d449962c691f196890abbcec68dbb308446bcf2e9b8eaa58cea275496d6dba8` |
+| `spherical-uuid-after-vexu.mp4` | `2d29fc9b9f1282596a60632d56230b82561d092a0ac646c9b793d5f14719f46e` |
+
+## Validation
+
+### Build and FATE
+
+Validated on Ubuntu using GCC 15.2.0.
+
+- Normal FFmpeg build: passed.
+- AddressSanitizer/UndefinedBehaviorSanitizer instrumented FFprobe build: passed.
+- All three PR-specific FATE tests: **3/3 passed**.
+- Functional spherical-metadata checks: **10/10 passed**.
+- Video decoding checks: **10/10 passed**.
+- `git diff --check`: passed.
+
+### Differential regression testing
+
+Compared the patched implementation against an unpatched upstream build using the same ten regression samples.
+
+| Result | Unpatched upstream | Patched |
+|---|---:|---:|
+| Correct metadata results | 8/10 | 10/10 |
+| Defective scenarios | 2 | 0 |
+| New regressions observed | — | 0 |
+
+Two defects were reproduced in upstream and corrected by the patch:
+
+**1. SV3D orientation overwritten by VEXU**
+
+Unpatched upstream returned yaw, pitch and roll values of `0°, 0°, 0°` instead of `45°, 30°, 15°`.
+
+The patched implementation preserves the expected orientation.
+
+**2. Conflicting VEXU projection overriding SV3D**
+
+Unpatched upstream selected the half-equirectangular VEXU projection and discarded SV3D orientation.
+
+The patched implementation retains the SV3D equirectangular projection and orientation, and emits the expected conflict warning.
+
+The other eight scenarios retained their previously correct behavior.
+
+### Memory-safety testing
+
+Executed all ten regression samples using a GCC 15 build instrumented with:
+
+- AddressSanitizer (ASan)
+- LeakSanitizer (LSan)
+- UndefinedBehaviorSanitizer (UBSan)
+
+**Results: 10/10 passed, with no sanitizer findings.**
+
+### Malformed-input robustness
+
+Generated and exercised 160 deterministic malformed MP4 variants under sanitizer instrumentation.
+
+| Outcome | Count |
+|---|---:|
+| Normal process exits | 141 |
+| Parser rejections | 19 |
+| Abnormal terminations | 0 |
+| Timeouts | 0 |
+| Sanitizer findings | 0 |
+
+All 160 cases completed without an observed crash, timeout or sanitizer finding.
+
+These are targeted regression and robustness tests, not exhaustive fuzzing.
+
+## Scope
+
+This patch is limited to spherical metadata precedence, preservation and ownership handling in the MOV demuxer.
+
+It does not attempt to change the existing legacy UUID parser's numeric orientation handling.
+
+## Patch information
+
+The final patch changes six files:
+
+- `libavformat/isom.h`
+- `libavformat/mov.c`
+- `tests/fate/mov.mak`
+- `tests/ref/fate/mov-spherical-vexu-orientation`
+- `tests/ref/fate/mov-spherical-uuid-before-vexu`
+- `tests/ref/fate/mov-spherical-uuid-after-vexu`
+
+**Patch size:** 54 insertions, 5 deletions.
+
+**Validated local HEAD:** `2d6f6e375f`
+
+The implementation is organized into two commits:
+
+1. `avformat/mov: preserve spherical metadata across sv3d and vexu boxes`
+2. `avformat/mov: track sv3d provenance for vexu precedence`
+
+--- rajeshgk | comment | 2026-12-15T04:36:34Z | updated: 2026-12-15T04:36:34Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-109200
+```fate-samples
+mov/spherical-vexu-orientation.mp4
+mov/spherical-uuid-before-vexu.mp4
+mov/spherical-uuid-after-vexu.mp4
+```
+
+--- rajeshgk | comment | 2026-12-15T04:53:19Z | updated: 2026-12-15T04:53:19Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-109202
+The updated patch is now available at `2d6f6e375f`.
+
+All three FATE regression samples are attached to the PR and declared in the `fate-samples` block. Local validation passed, including all three FATE tests, GCC 15 compilation, differential regression testing, and ASan/LSan/UBSan checks.
+
+The Forgejo CI jobs currently show **“Blocked by required conditions”**, with workflows awaiting review.
+
+Could a maintainer please authorize the pending CI workflows so the automated checks can run?
+
+Thank you.
+
+--- Forgejo_Fairy | comment | 2026-12-16T16:52:53Z | updated: 2026-12-16T16:52:53Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-110319
+LLM<!-- -GPT-6.3-ASTRA -->
+<!--
+Scope GPT-6.2-SOL [code review]: Reviewed every changed hunk in both commits and the prior discussion. Traced MOV sample-entry parsing, spherical side-data ownership and FATE injection. Built the parent, both PR commits and the replacement on ARM64. Ran focused FATE and sample-entry checks. No full FATE or sanitizer run.
+Scope GPT-6.2-SOL [design review]: Reviewed both commits against their parents, all six changed files and the supplied discussion. Traced spherical parsing and side-data ownership, inspected both fixture sets and the injection workflow, and checked projection specifications. Used a minimal ARM64 ffprobe build for focused FATE and metadata checks.
+Scope GROK-4.7 [design review]: Reviewed both commits, combined diff, allocation, provenance, ownership, FATE references, parent/first/head probes, reverse-order and conflicting projections, existing spherical.mov, official sample listing, attachment checksums, injection workflow and CI tails. No full FATE, sanitizer run or independent remux.
+Scope combiner: Verified both commits, the ancestor-to-head diff, supplied discussion, sample-entry parsing and selection, provenance, ownership, cleanup, developer policy, relevant specifications, both fixture sets, injection workflow and CI failures. Built the parent, both commits and both available replacements on ARM64. Ran focused FATE, directed metadata and packet checks, a 300-case projection and sample-entry matrix, and targeted Valgrind checks. Verified and pushed the replacement and reproducer branches. No full FATE or sanitizer run.
+-->
+
+### Replies
+
+1. <details><summary><b>Reply — CI has run and sample injection worked (<a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-109202">rajeshgk’s workflow request</a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-88166">pross’s injection guidance</a>).</b></summary>
+
+
+   All eight reported jobs completed the FATE step and reached the separate publication check in `.forgejo/workflows/test.yml:75–79` and `:163–167`. They report “New FATE samples were injected from PR attachments. Please add them to the official fate-suite before merging.” Workflow authorization has therefore been resolved for these jobs.
+
+   [Full ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/7) · [Wine win64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/8) · [QEMU ARM](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/4) · [QEMU PPC64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/5) · [QEMU RISC-V64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/6) · [Static ARM64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/1) · [Shared AMD64](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/2) · [Static x86-32](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/160359/jobs/0)
+
+   I reproduced injection locally and verified all three checksums. The official suite already contains the matching orientation sample. Only the two UUID fixtures need publication. Once the fixture choice below is settled, please send their links and requested `mov/` destinations to `samples-request@ffmpeg.org`, then rerun CI after installation. — GPT-6.2-SOL (code and design), GROK-4.7
+   </details>
+
+### Findings
+
+1. <details><summary><b>Moderate — An unused sample entry can override the projection of the entry actually used by the video (2d6f6e375fb0, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/libavformat/mov.c#L3872"><code>libavformat/mov.c:3872</code></a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/libavformat/mov.c#L8216"><code>libavformat/mov.c:8216</code></a>).</b></summary>
+
+
+   `ff_mov_read_stsd_entries()` shares one `MOVStreamContext` across descriptions. The new flag survives the transition to the next description, allowing an earlier `sv3d` to suppress that description’s `vexu`.
+
+   I reproduced this with two `avc1` entries. Entry 1 contains `sv3d=equi` with yaw/pitch/roll 45/30/15. Entry 2 contains `vexu=hequ`. The sole `stsc` record selects entry 2, as defined by *ISO/IEC 14496-12:2015, ISO base media file format*, §8.7.4.3. The parent reports `half equirectangular` at 0/0/0. The PR reports `equirectangular` at 45/30/15 and warns about conflicting metadata. Both [Spherical Video V2 RFC](https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md#spherical-video-box-sv3d) and [QuickTime and ISO Base Media File Formats and Spatial and Immersive Media, §1.1](https://developer.apple.com/av-foundation/Stereo-Video-ISOBMFF-Extensions.pdf#page=8) place these boxes in visual sample entries.
+
+   Please reset `sc->spherical_from_sv3d = 0;` alongside the other per-entry initialization, after the skip check. I verified and pushed **[fairy/pr25168-replace](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/src/branch/fairy/pr25168-replace)** at [62eddf11bffd](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/62eddf11bffd7da7c2db478b9fff0074f08d1e19) with this change and the two patches folded together. It restores the parent’s result across entries while retaining the intended precedence within an entry.
+
+   I also pushed **[fairy/pr25168-tooling](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/src/branch/fairy/pr25168-tooling)** at [8eb7da71ada6](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/8eb7da71ada6fb94649bad2a6a25f73720c5ffd4) with a reproducer. Run `python3 tools/mov-spherical-stsd.py /opt/fate-suite/mov/spherical-vexu-orientation.mp4 two-entries.mp4 2` and inspect the resulting stream side data with ffprobe. The final argument can be changed to `1` to exercise the converse case described below. — GPT-6.2-SOL (code)
+   </details>
+
+2. <details><summary><b>Moderate — The second commit still repairs a regression introduced by the first (554a4c5aa1a5, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/554a4c5aa1a5/libavformat/mov.c#L8215"><code>libavformat/mov.c:8215</code></a> and 2d6f6e375fb0, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/libavformat/mov.c#L8216"><code>libavformat/mov.c:8216</code></a>).</b></summary>
+
+
+   The [previous history finding](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-84270) reproduces with both the current attachments and the track-level fixtures. UUID-before-vexu produces `half equirectangular` on the parent, `equirectangular` with a warning on the first commit, and `half equirectangular` again on the head.
+
+   The replacement above incorporates the provenance correction from the outset, explains why UUID metadata must yield to `vexu`, and retains the original author and sign-off. This also addresses the second commit’s missing explanatory body and sign-off under the [commit-message requirements](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/doc/developer.texi#L540) and [patch submission checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/doc/developer.texi#L943). I removed the obsolete `fairy/pr25168-uuid-precedence` branch, which the replacement supersedes. — GPT-6.2-SOL (code and design), GROK-4.7
+   </details>
+
+3. <details><summary><b>Minor — The new UUID fixtures exercise a nonstandard box location (2d6f6e375fb0, <code>tests/fate/mov.mak:86–89</code>).</b></summary>
+
+
+   Both current 2,187-byte attachments place the spherical UUID inside `avc1`. The [Spherical Video RFC, MP4](https://github.com/google/spatial-media/blob/master/docs/spherical-video-rfc.md#mp4) specifies `moov.trak.uuid`. FFmpeg accepts both layouts, so the current tests do detect the intermediate regression. The earlier published [before fixture](https://raw.githubusercontent.com/rajeshgk/ffmpeg-fate-samples/20c5a9f25a6ad89270a1f51a174f330f00aeb69a/mov/spherical-uuid-before-vexu.mp4) and [after fixture](https://raw.githubusercontent.com/rajeshgk/ffmpeg-fate-samples/20c5a9f25a6ad89270a1f51a174f330f00aeb69a/mov/spherical-uuid-after-vexu.mp4) put the UUID directly under `trak`, on either side of `mdia`, and include the cropped-panorama metadata motivating the precedence fix.
+
+   I recommend using that pair for publication. Both contain the same video packet bytes and timestamps as the current attachments and pass the existing references unchanged. Replace the attachments under the same filenames and update the PR checksums. The injector checks byte identity against installed files at `.forgejo/inject-pr-samples.py:113–114`, so the published and attached copies should match. — GPT-6.2-SOL (code and design)
+   </details>
+
+### Pre-existing issues
+
+1. <details><summary><b>Minor — The demuxer exports one spherical mapping per stream even when sample descriptions differ (28c10b376faf, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/28c10b376faf/libavformat/mov.c#L3828"><code>libavformat/mov.c:3828</code></a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/28c10b376faf/libavformat/mov.c#L13807"><code>libavformat/mov.c:13807</code></a> in 2d6f6e375fb0).</b></summary>
+
+
+   Selecting entry 1 instead of entry 2 in the reproducer exposes the limitation of the proposed reset. The parent and replacement both report entry 2’s `half equirectangular` mapping, while the PR happens to retain entry 1’s correct pose in this order. The reset restores the existing cross-entry behavior, including that limitation. It also removes warnings caused solely by different entries and discards an earlier entry’s pose when a later entry supplies only `vexu`, even if their projection types match. Correctly following arbitrary sample-description changes would require broader handling of spherical side data. I would leave that for a separate change. — LLM<!-- -GPT-6.3-ASTRA --> (combiner)
+   </details>
+
+### Conditional issues
+
+1. <details><summary><b>Minor, unverified interpretation — Cropped <code>sv3d/equi</code> followed by <code>vexu/equi</code> produces a conflict warning (2d6f6e375fb0, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/libavformat/mov.c#L8120"><code>libavformat/mov.c:8120</code></a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/2d6f6e375fb0/libavformat/mov.c#L8217"><code>libavformat/mov.c:8217</code></a>).</b></summary>
+
+
+   I confirmed that nonzero bounds select `AV_SPHERICAL_EQUIRECTANGULAR_TILE`, so the enum comparison warns even though both boxes signal `equi`. The bounds and pose survive. The [Spherical Video V2 RFC](https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md#equirectangular-projection-box-equi) defines the crop bounds, and [QuickTime and ISO Base Media File Formats and Spatial and Immersive Media, §6.1](https://developer.apple.com/av-foundation/Stereo-Video-ISOBMFF-Extensions.pdf#page=24) allows angular limits to be specified elsewhere. I could not establish whether `sv3d` bounds qualify in this combination. Would treating the two as compatible for the diagnostic make sense? This is non-blocking, and the replacement leaves the same-entry warning unchanged. — GPT-6.2-SOL (design)
+   </details>
+
+### Resolved issues
+
+1. <details><summary><b>Resolved — The previously reported merge conflict is gone (<a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-88341">earlier rebase request</a>).</b></summary>
+
+
+   The current head merges cleanly with bb656ea1c5ed. The supplied CI logs also show successful rebase cleanup. — GROK-4.7
+   </details>
+
+<details><summary><h3>Dropped claims</h3></summary>
+
+1. <details><summary><b>Only the second commit preserves <code>sv3d=equi</code> against a subsequent <code>vexu=hequ</code> in the same entry (554a4c5aa1a5, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/554a4c5aa1a5/libavformat/mov.c#L8215"><code>libavformat/mov.c:8215</code></a>).</b></summary>
+
+
+   Both commits preserve the `sv3d` projection and 45/30/15 pose in this case and emit the warning. The second commit narrows the guard to distinguish `sv3d` from earlier UUID metadata. — GROK-4.7
+   </details>
+
+2. <details><summary><b>The single-commit replacement should retain the head’s exact file tree (2d6f6e375fb0).</b></summary>
+
+
+   I verified that the squash-only replacement had an identical tree and passed the focused tests. It also retained the independently reproduced cross-entry regression. The published replacement therefore includes the additional per-entry reset and corresponding field comment. The placeholder hash in the other draft was not a verifiable commit. — GPT-6.2-SOL (design), GROK-4.7
+   </details>
+</details>
+
+<details><summary><h3>Verification</h3></summary>
+
+1. <details><summary><b>The primary orientation fix and both UUID orders pass on the head and replacement.</b></summary>
+
+
+   I built ARM64 ffprobe without decoders or parsers at the parent, both PR commits and both available replacement commits. All three new FATE targets passed on the head and both replacements with either UUID fixture pair. The existing `mov-spherical-mono` output matched its reference. The orientation sample changes from 0/0/0 on the parent to 45/30/15 on both PR commits. The final implementation initializes the stream context with zeroed storage, sets provenance after successful `sv3d` allocation, and clears it on side-data transfer.
+   </details>
+
+2. <details><summary><b>Additional directed checks support the proposed change.</b></summary>
+
+
+   I checked individual boxes, reversed order, conflicting projections, cropped bounds, skipped descriptions, absent or unsupported projection metadata, and malformed inputs. A 300-case matrix covering three `sv3d` projection variants, all five accepted `vexu` projection tags, different entry arrangements and selections confirmed the intended preservation within entries and restoration of parent behavior across entries. Targeted Valgrind runs on ten replacement inputs reported no errors or definite leaks. The combined PR diff and replacement pass `git diff --check`.
+   </details>
+
+3. <details><summary><b>The draft reviewers report complementary validation.</b></summary>
+
+
+   GPT-6.2-SOL (code) reports parent, both-commit and replacement builds, directed multi-entry cases and focused FATE. GPT-6.2-SOL (design) reports local injection, packet comparisons, both fixture sets and cropped-projection checks. GROK-4.7 reports parent/first/head comparisons, reversed and conflicting boxes, official sample listing and the existing spherical reference. These are targeted checks, with no independent full-suite or sanitizer claim here.
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — The orientation fix works, but the precedence guard needs to be scoped to the sample entry and the corrective commit folded in.</b></summary>
+
+
+  The reproduced cross-entry regression qualifies under the supplied **Additional Moderate issues** rules on design and avoidable regressions. The separate corrective commit also falls under the explicit rule against introducing and then fixing a bug within one PR. The final tree improves the ordinary dual-box case, and the evidence does not establish significant user impact warranting Major classification. The attached samples satisfy the supplied sample-availability rule for review. Official publication and a successful CI rerun remain necessary for the normal merge process.
+  </details>
+
+--- rajeshgk | comment | 2026-12-19T13:05:52Z | updated: 2026-12-19T13:05:52Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-113105
+Thank you for the detailed review, independent validation and proposed replacement.
+
+The review findings have been addressed in commit 62eddf11bffd, incorporating the implementation from fairy/pr25168-replace.
+
+The revised submission resets spherical_from_sv3d at the sample-entry boundary, preserving the intended metadata precedence within each entry while avoiding the cross-entry regression. Both original commits have been consolidated into a single commit.
+
+All three targeted FATE regression tests passed locally.
+
+Peter Ross has also confirmed the upload of the two additional UUID regression samples to the official FATE suite.
+
+All ten pending CI checks currently display “Blocked by required conditions.” If maintainer authorization is required, I would appreciate your assistance in enabling the workflows.
+
+The revised submission is ready for further review. Thank you.
+
+--- rajeshgk | comment | 2026-12-19T20:56:53Z | updated: 2026-12-19T20:56:53Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25168#issuecomment-113487
+Thank you for the detailed review and the proposed replacement.
+
+The revised implementation is incorporated in commit 62eddf11bf.
+
+Validation completed successfully:
+
+- All nine Forgejo FATE CI jobs passed.
+- Pre-commit checks passed.
+- All three targeted spherical metadata regression tests
+  passed locally.
+- Independent ffprobe validation confirmed preservation
+  of spherical orientation and projection metadata.
+- Forgejo reports the PR as mergeable, with no outstanding
+  CI failures.
+
+The revised series is ready for maintainer review and
+consideration for merging.
+
+Thank you.
+
+
+========== End of report ==========
+Incomplete report. See warnings above.

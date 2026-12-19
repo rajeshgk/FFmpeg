@@ -1,0 +1,42 @@
+[
+  {
+    "n": 25168,
+    "base": "28c10b376faf66b214fffc8c3d0ca6745db58580",
+    "title": "avformat/mov: preserve spherical metadata across sv3d and vexu boxes",
+    "sha": "62eddf11bffd7da7c2db478b9fff0074f08d1e19",
+    "ref": "submit/mov-spherical-metadata-preservation",
+    "github": "45e044cfa97ad32ed9ae01b3574a9ee905ac94c4"
+  },
+  {
+    "n": 25226,
+    "base": "0fdbea2f6333392a917d3e8b54635cfdc1174a00",
+    "title": "fate: add RTP packet-size boundary regression tests",
+    "sha": "6302f269afdb09cd1da99657ccefc10524bc8691",
+    "ref": "test/rtp-packetsize-regression",
+    "github": "e72beb4fcc17c88339309c2dd94705979b246fa0"
+  },
+  {
+    "n": 25245,
+    "base": "2cc8f29b689dc1c1fffb25cbd82c39cf17d9520b",
+    "title": "swscale/graph: propagate pass execution errors",
+    "sha": "7e7166ef2b83f67b1d063f4beda4ca760cf7814b",
+    "ref": "fix/swscale-pass-error-propagation",
+    "github": "878f71cc702d0dc77250f081c6c472892b995b39"
+  },
+  {
+    "n": 25251,
+    "base": "94cba3150c6b83057ed48b833689adc806715cc0",
+    "title": "fate: add XPSNR high-bit-depth stride and highds regression tests",
+    "sha": "4cab55d922657ee747cbc77df9d89952b5856f8b",
+    "ref": "test/xpsnr-highbitdepth-regression",
+    "github": "a6cef5618a8077c8340cc51db5b0dea72e4e14e7"
+  },
+  {
+    "n": 25291,
+    "base": "3b3dc211fed40e7e4f627dffd6a4e221eb481880",
+    "title": "avfilter/xpsnr: fix reference stride and scalar highds activity",
+    "sha": "4a89d3399e0f0fc7fa26e84db23e5df1600e9429",
+    "ref": "fix/xpsnr-stride-highds",
+    "github": "9a35fe4efc755ae00eff281d1f108a58b390223a"
+  }
+]

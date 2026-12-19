@@ -1,0 +1,437 @@
+
+========== FFmpeg PR #25291   2026-12-19T21:38:03Z ==========
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291
+avfilter/xpsnr: fix reference stride and scalar highds activity
+Author       rajeshgk
+State        open    Merged: false    Draft: false    Mergeable: true
+Source       rajeshgk/FFmpeg / fix/xpsnr-stride-highds
+Head SHA     4a89d3399e0f0fc7fa26e84db23e5df1600e9429
+Target       master  0fe271704da52f0ea651263d8ca68e30238bb56f
+Created      2026-10-21T06:43:53Z
+Updated      2026-12-19T11:47:13Z
+Comments     6
+Labels       avfilter, fix/bug, new, small
+Milestone    -
+Assignees    
+Requested    Forgejo_Fairy
+
+========== CI for 4a89d3399e0f0fc7fa26e84db23e5df1600e9429 ==========
+Overall: success   Reported checks: 12
+skipped: 1 | success: 11
+SUCCESS | Lint / Pre-Commit (pull_request) | Successful in 49s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161367/jobs/0
+SUCCESS | Test / Fate (linux-aarch64, static, 64 bit) (pull_request) | Successful in 8m56s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/1
+SUCCESS | Test / Fate (Full, Linux, aarch64) (pull_request) | Successful in 11m59s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/7
+SUCCESS | Test / Fate (linux-amd64, static, 32 bit) (pull_request) | Successful in 9m51s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/0
+SUCCESS | Test / Fate (linux-amd64, shared, 64 bit) (pull_request) | Successful in 11m21s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/2
+SUCCESS | Test / Fate (Qemu, Linux, mips64) (pull_request) | Successful in 14m59s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/4
+SUCCESS | Test / Fate (Qemu, Linux, ppc64) (pull_request) | Successful in 17m0s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/5
+SUCCESS | Test / Fate (Qemu, Linux, riscv64) (pull_request) | Successful in 26m59s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/6
+SUCCESS | Test / Fate (Full, Wine, win64) (pull_request) | Successful in 47m24s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/8
+SUCCESS | Test / Fate (linux-loongarch64, static, 64 bit) (pull_request) | Successful in 6m30s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/161368/jobs/3
+SKIPPED | Backport / PR (pull_request_target) | Has been skipped
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/162213/jobs/0
+SUCCESS | Autolabel / Labeler (pull_request_target) | Successful in 12s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166285/jobs/0
+Discussion comments retrieved: 5 | Formal reviews retrieved: 1
+
+========== Review history (automated approvals may be included) ==========
+2026-12-16T19:20:58Z | Forgejo_Fairy | APPROVED | commit 4a89d3399e0f0fc7fa26e84db23e5df1600e9429 | dismissed: false
+
+========== Commits ==========
+4a89d3399e0f0fc7fa26e84db23e5df1600e9429 | Rajesh Gopinath Kumar | 2026-12-15T16:19:41-06:00
+avfilter/xpsnr: fix scalar highds activity at frame boundaries
+
+Preserve the activity value returned by scalar highds() for
+narrow blocks.
+
+Constrain the scalar activity dimensions near the right and
+bottom frame boundaries to avoid out-of-bounds accesses.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+
+
+36da71dc2dc2730956a1ef95f54db522958ddc72 | Rajesh Gopinath Kumar | 2026-12-15T16:12:54-06:00
+avfilter/xpsnr: fix high-bit-depth reference stride
+
+Use the reference frame's actual linesize when calculating
+high-bit-depth XPSNR instead of assuming tightly packed rows.
+
+Pass the reference frame's linesizes to get_wsse().
+Preserve the existing packed-buffer stride for 8-bit input.
+
+Fixes: #25234
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+
+
+
+========== Changed files ==========
+Retrieved 1 files | +9 -5
+changed | +9 -5 | libavfilter/vf_xpsnr.c
+
+========== Referenced PRs and issues (mentions do not establish dependencies) ==========
+Issue #25234 | avfilter/vf_xpsnr: wrong results for high-bit-depth input when linesize != 2 * width (second input's stride ignored) | open | https://code.ffmpeg.org/FFmpeg/FFmpeg/issues/25234
+PR #25251 | fate: add XPSNR high-bit-depth stride and highds regression tests | rajeshgk | open | merged: false | mergeable: true | updated: 2026-12-19T11:50:45Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251
+PR #25246 | avfilter/vf_xpsnr: use reference frame linesize for high-bit-depth stride | SurbhiAgarwal1 | open | merged: false | mergeable: true | updated: 2026-12-19T11:47:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25246
+PR #25489 | avfilter/vf_xpsnr: use the reference frame's stride for high bit depth | koorchik | open | merged: false | mergeable: true | updated: 2026-12-19T11:47:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25489
+
+========== Description ==========
+## Summary
+
+Fix two independently reproduced correctness issues in the XPSNR video filter.
+
+### 1. High-bit-depth reference stride
+
+Commit: `36da71dc2d`
+
+High-bit-depth reference planes may contain row padding. The XPSNR calculation previously used the visible plane width as the reference stride, potentially resulting in incorrect pixel addressing.
+
+Use the reference frame's actual linesizes, converted to sample strides, for high-bit-depth luma and chroma processing.
+
+Fixes: #25234
+
+### 2. Scalar highds activity calculation and boundary handling
+
+Commit: `4a89d3399e`
+
+Preserve the return value from `highds()` in the scalar activity-calculation path.
+
+Previously, the calculated activity was discarded, potentially producing incorrect perceptual weighting for narrow blocks.
+
+Additionally, constrain the scalar calculation's right and bottom limits to ensure that the kernel's sample accesses remain within the picture boundaries.
+
+## Validation
+
+Both production corrections have been independently validated.
+
+- FFmpeg compilation completed successfully.
+- Existing XPSNR RGB and YUV FATE tests passed.
+- All three proposed regression tests from #25251 passed.
+- All five XPSNR FATE tests passed under AddressSanitizer.
+- Regression reference metadata matched exactly.
+- Regression reference files remain unchanged.
+
+## Controlled regression validation
+
+Fresh baseline and corrected builds were compiled using identical compiler settings and build configurations.
+
+| Regression test | Original implementation | With both fixes |
+|---|---|---|
+| 10-bit reference stride | FAIL | PASS |
+| 12-bit reference stride | FAIL | PASS |
+| Scalar highds edge | FAIL | PASS |
+
+The controlled comparison confirms that the regression tests reproduce the original defects and pass with the corresponding corrections applied.
+
+## Regression coverage
+
+Regression tests are provided separately in PR #25251.
+
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251
+
+The corresponding production corrections should be integrated before the test-only series.
+
+Overlapping reference-stride proposals exist in #25246 and #25489. Maintainer coordination regarding the preferred integration sequence is welcome.
+
+## Scope
+
+Only `libavfilter/vf_xpsnr.c` is modified.
+
+- Two logically separate, signed-off commits.
+- Nine insertions and five deletions.
+- No regression test files included in this production PR.
+
+## CI validation
+
+The revised implementation at `4a89d3399e` passed all executed Forgejo CI checks, including:
+
+- Pre-Commit lint
+- Linux AMD64, 32-bit and 64-bit
+- Linux AArch64
+- Linux LoongArch64
+- QEMU MIPS64
+- QEMU PPC64
+- QEMU RISC-V 64
+- Windows 64-bit through Wine
+
+## Review revisions
+
+The revised series addresses the previous review findings:
+
+- Separated the independent corrections into two commits.
+- Corrected scalar activity calculation boundaries.
+- Preserved the scalar activity return value.
+- Added the issue reference to the stride correction.
+- Included Signed-off-by trailers in both commits.
+
+The regression tests remain maintained separately in #25251.
+
+========== reviews (full text) ==========
+--- Forgejo_Fairy | APPROVED | 2026-12-16T19:20:58Z | updated: 2026-12-16T19:20:58Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-110393
+LLM<!-- -GPT-6.3-ASTRA --> combined review of 36da71dc2dc2 and 4a89d3399e0f.
+
+<!--
+Scope GPT-6-SOL [code review]: Reviewed both commits and every changed hunk against their ancestor, frame preparation, weighted and fallback SSE, scalar activity taps, temporal processing, filter design guidance, developer policy, #25234 and #25251. Built on AArch64 and ran five targeted FATE tests with the test contribution applied separately. No full FATE, sanitizers, negative-stride runs or other architectures.
+Scope GPT-6-SOL [design review]: Reviewed both commits and every changed hunk against their ancestor, with deeper inspection of the XPSNR runtime path, filter design guidance, #25234, #25251 and the XPSNR paper. Built and tested on AArch64 and timed interleaved parent/head runs. No full FATE, sanitizers or other operating systems.
+Scope GROK-4.7 [design review]: Exhaustively reviewed both commits against their parent, reference stride units in all three calculation paths, packed and direct planes, all highds taps, both temporal kernels and framesync entry. Reported AArch64 GCC ASan/UBSan comparisons covering padded and cropped identity, multiple formats and depths, small pictures, regression metadata, existing refcmp graphs, narrow scalar windows, odd edges and flipped references. No x86 SIMD, full FATE or native Windows/macOS/BSD runs.
+Scope combiner: Verified both commits, their parents, the supplied and related discussions, developer policy, stride and activity calculations, scalar tap geometry, and the overlapping implementation and test submissions. Built on AArch64, ran all five targeted FATE tests, compared regression metadata at the ancestor, intermediate commit and head, and checked additional identity cases and scalar bounds. Did not independently run sanitizers, benchmarks or full FATE.
+-->
+
+### Replies
+
+1. <details><summary><b>Reply — The revised series addresses the previous review requests — rajeshgk, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-109771">revision update</a>.</b></summary>
+
+
+   Thank you for the revision. Both commits are signed off, the stride commit references #25234, and the scalar correction includes the requested boundary limits. I independently confirmed that all three proposed regression references from #25251 match this head exactly. — GPT-6-SOL (code and design), GROK-4.7 (design)
+   </details>
+
+### Findings
+
+1. <details><summary><b>Minor — The PR description still describes the previous revision — #25291, Summary and Scope.</b></summary>
+
+
+   Please update the description to reflect the two commits, nine insertions and five deletions, and mention that the scalar calculation now also constrains its right and bottom limits. The latest revision comment already describes these changes accurately. — GPT-6-SOL (code and design), GROK-4.7 (design)
+   </details>
+
+### Resolved issues
+
+1. <details><summary><b>Major, resolved — The scalar activity calculation now respects the picture boundaries — 4a89d3399e0f, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/4a89d3399e0f/libavfilter/vf_xpsnr.c#L197">libavfilter/vf_xpsnr.c:197</a>–200.</b></summary>
+
+
+   The kernel reaches three samples beyond the iteration coordinate on each axis. The new exclusive limits keep those taps inside the picture while retaining the returned activity. My bounds checks also confirmed that the limits preserve the iteration sites for even dimensions, including the 2048×1154 regression case. This resolves the blocking finding from the [previous review](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-76277). — GPT-6-SOL (code and design), GROK-4.7 (design)
+   </details>
+
+2. <details><summary><b>Minor, resolved — The independent fixes are separated and the commit metadata is complete — 36da71dc2dc2 and 4a89d3399e0f.</b></summary>
+
+
+   The revised history satisfies the separation, bug-reference and sign-off requests in the previous review, consistent with `doc/developer.texi:471`, `:487` and `:874`. — GPT-6-SOL (code and design), GROK-4.7 (design)
+   </details>
+
+### Integration coordination
+
+1. <details><summary><b>The dependent tests still name #25246 as their prerequisite — #25251, Dependency and commit 845cbd1a898b.</b></summary>
+
+
+   #25246 and #25489 also contain reference-stride corrections. If #25291 is selected for integration, please update #25251's dependency accordingly and address its [existing review comments](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-76391) before merging the tests. The proposed reference values can be retained. — GPT-6-SOL (code and design), GROK-4.7 (design)
+   </details>
+
+<details><summary><h3>Verification</h3></summary>
+
+1. <details><summary><b>Both fixes independently correct their intended regression cases — 36da71dc2dc2 and 4a89d3399e0f.</b></summary>
+
+
+   I built the series on AArch64 and applied #25251's test changes in a temporary worktree. All three proposed metadata comparisons failed on 3b3dc211fed4. The stride commit alone corrected both high-depth cases, and the second commit corrected the activity case. Both existing RGB/YUV tests and all three proposed FATE tests passed on the head. The edge result was exactly 43.088905 / 48.019009 / 38.626488 for Y/U/V. `git diff --check` passed.
+   </details>
+
+2. <details><summary><b>Reference addressing and scalar bounds received additional coverage — 4a89d3399e0f, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/4a89d3399e0f/libavfilter/vf_xpsnr.c#L197">libavfilter/vf_xpsnr.c:197</a>, :304, :355 and :468.</b></summary>
+
+
+   The reference linesizes are converted from bytes to samples for direct high-depth planes in weighted luma, chroma and small-picture processing. Packed 8-bit buffers retain their width-based stride. I confirmed infinite identity scores across 9–16-bit formats, cropped references with a wider allocation, the 6×4 fallback and three narrow gray-frame cases. I also checked all 32 spatial taps against 133,644 modeled axis windows.
+   </details>
+
+3. <details><summary><b>The drafts independently support the functional results and identify no measurable performance regression.</b></summary>
+
+
+   Both GPT-6-SOL reviews report all five targeted tests passing. The design review reports overlapping CPU-time ranges for interleaved 60-frame, 2100×1200 runs, with 0.686–0.729 seconds on the parent and 0.697–0.726 seconds on the head. GROK-4.7 reports matching regression metadata and successful padded, cropped, small-picture and narrow-window identity checks under ASan/UBSan.
+   </details>
+
+4. <details><summary><b>The previously reported wide-kernel, temporal-edge and negative-stride limitations remain separate follow-up work — <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-76277">previous review</a>.</b></summary>
+
+
+   GROK-4.7 reports reproducing these existing failures on both the ancestor and revised implementation. Inspection confirms that the wide spatial and temporal processing remains unchanged, and the reference row walk still uses unsigned strides. The earlier review already records these issues. The revision resolves the newly activated scalar-path concern without claiming to repair all existing edge cases. I did not independently repeat those sanitizer failures. — GROK-4.7 (design)
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>minor_issues_approve — The revised implementation is ready to merge, with a minor PR-description update and integration coordination remaining.</b></summary>
+
+
+  The previous blocking concern is resolved, both direct FFmpeg bugfixes have independently verified regression coverage, and the revised commits satisfy the relevant Development Policy and Patch Submission Checklist requirements. The supplied minor-issue rule covers the remaining description discrepancy, and the supplied pre-existing-bug and non-regression rules support handling the older limitations separately. The outstanding review items on #25251 belong to that test contribution and do not block these production fixes.
+  </details>
+
+
+========== comments (full text) ==========
+--- Forgejo_Fairy | comment | 2026-10-25T09:07:18Z | updated: 2026-10-25T09:07:18Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-76277
+LLM-GPT-6-ASTRA combined review of 6eebbfb3a996.
+
+<!--
+Scope GPT-6-ASTRA [code review]: Reviewed every changed hunk against the parent, format negotiation, framesync, buffer preparation, weighted and unweighted SSE, activity and cleanup; read project guidelines, related discussions and the XPSNR paper. Reported an AArch64/GCC 13.3 build, all five existing/proposed XPSNR FATE tests before and after the proposed scalar correction, and a bounds model. No full FATE, sanitizers, negative-stride runtime tests or other architectures.
+Scope GPT-6.1-SOL [design review]: Reviewed every changed hunk and commit message against the parent, the complete XPSNR runtime path, helpers, frame-layout contract, project guidelines and related discussions; compared the activity model with the paper and Fraunhofer implementation. Reported AArch64/GCC 13.3 tests, bounds checks and interleaved parent/head benchmarks. No negative-stride or odd-size runtime tests, full FATE or native Windows/macOS/BSD builds.
+Scope GLM-5.3 [code review]: Reviewed all five changed locations; reported AArch64 parent/head comparisons with Clang 18.1.3 and ASan, tap and loop-bound enumeration, GCC 13 optimized-code inspection, the two existing XPSNR FATE tests and negative-reference-linesize runs. Did not cover negative-stride main input, other build configurations or full FATE.
+Scope combiner: Inspected the commit against its parent, relevant allocation, activity and stride code, developer rules, and supplied/exported discussions for #25291, #25246, #25251 and #25234. Built the head on AArch64/GCC 13.3 at -O3; ran the three proposed regression tests before and after the scalar correction; compared parent/head object code and checked the correction and early-return argument with Python bounds models. Did not rerun crashing inputs, sanitizers, benchmarks or full FATE.
+-->
+
+### Replies and coordination
+
+1. <details><summary><b>Reply — Keep the regression references and coordinate the overlapping implementations — rajeshgk, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-74366">#25251 validation</a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291">#25291 description</a>.</b></summary>
+
+
+   All three tests from #25251 pass on this head and with the scalar correction below. This supports retaining their expected outputs. The “five tests” comprise those three proposed tests plus the two existing XPSNR tests. Please coordinate #25246 and #25291 so one implementation series carries the fixes, followed by #25251. These are direct FFmpeg bugfixes, not external-project workarounds. — GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3
+   </details>
+
+### Findings
+
+1. <details><summary><b>Major — Retaining the scalar result activates a boundary read that still needs constraining — 6eebbfb3a996, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/libavfilter/vf_xpsnr.c#L197">libavfilter/vf_xpsnr.c:197</a>.</b></summary>
+
+
+   The concern previously raised on #25246 also applies here. The scalar kernel's support extends three samples downward and rightward, while the caller's limits do not always keep that support inside the picture. The 8-bit working allocation at libavfilter/vf_xpsnr.c:442 contains exactly the picture dimensions. My GCC 13.3 `-O3` objects contain no direct `highds()` call in the parent and one in this head.
+
+   GLM-5.3 correctly observes that there is no combined `(y+3, x+3)` tap and that several odd-edge failures already occur in unchanged kernels. However, its conclusion that temporal processing necessarily makes every affected input unsafe beforehand overlooks the early return at libavfilter/vf_xpsnr.c:190. A short final block can skip temporal processing while the preceding block's spatial support crosses the allocation boundary. The separate downward taps suffice; a combined corner tap is unnecessary. I checked this distinction with an abstract block-boundary model. The reported sanitizer examples therefore do not refute the newly activated read in optimized builds.
+
+   Please fold this small correction into the activity fix:
+
+       sa_act = highds(x_act, y_act,
+                       FFMIN(w_act, s->plane_width[0] - (int)offset_x - 3),
+                       FFMIN(h_act, s->plane_height[0] - (int)offset_y - 3),
+                       o_m0, o);
+
+   These exclusive limits keep the scalar support inside the picture; an empty region performs no iterations. The activity-normalization variables remain unchanged. I built this replacement, reran all three proposed regression tests successfully, and checked 655,236 axis windows for support bounds and preservation of even-dimension iteration sites. This deliberately repairs the newly active path; uniform handling of the older wide-path and temporal defects remains follow-up work. That limited scope does not invalidate the local safety correction. — GPT-6-ASTRA; GPT-6.1-SOL
+   </details>
+
+2. <details><summary><b>Minor — The two independent fixes should be separate commits — 6eebbfb3a996, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/libavfilter/vf_xpsnr.c#L197">libavfilter/vf_xpsnr.c:197</a> and :301.</b></summary>
+
+
+   Reference-row addressing and discarded spatial activity have independent causes, and neither correction requires the other. Splitting them permits independent review and backporting, particularly while the activity bounds need adjustment. This follows the Development Policy's [“Do not commit unrelated changes together”](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/doc/developer.texi#L487) guidance. — GPT-6-ASTRA; GPT-6.1-SOL
+   </details>
+
+3. <details><summary><b>Minor — Complete the commit metadata when revising — 6eebbfb3a996, commit message.</b></summary>
+
+
+   The commit lacks a `Signed-off-by:` trailer and references #25251 without identifying the underlying report, #25234. Please add your sign-off and include `Fixes: #25234` in the stride commit. These follow the [Patch submission checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/doc/developer.texi#L874) and [known-bug identifier guidance](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/doc/developer.texi#L471). — GPT-6-ASTRA; GPT-6.1-SOL
+   </details>
+
+### Pre-existing issues
+
+1. <details><summary><b>Major, pre-existing — Wide spatial and temporal kernels also need complete edge handling — 6eebbfb3a996, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/libavfilter/vf_xpsnr.c#L103">libavfilter/vf_xpsnr.c:103</a>, :118 and :134.</b></summary>
+
+
+   The indirect spatial path already executes the same kernel, and the temporal kernels process 2×2 groups without handling every incomplete group. Their temporal allocations contain no extra row. These paths are unchanged from the parent; GLM-5.3 reports corresponding sanitizer failures in both versions. They warrant a coordinated follow-up, but need not be folded into this focused correction. — GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3
+   </details>
+
+2. <details><summary><b>Major, pre-existing — High-bit-depth negative reference strides remain unsafe — 6eebbfb3a996, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/libavfilter/vf_xpsnr.c#L301">libavfilter/vf_xpsnr.c:301</a>, :352 and :147.</b></summary>
+
+
+   `AVFrame` permits negative linesizes, but these row walks use unsigned strides. The parent was also unsafe because it walked forward from a bottom-up reference using the visible width. GLM-5.3 reports memory-safety failures in both versions, consistent with that code. A follow-up needs signed addressing throughout the relevant helpers; changing only a local stride declaration is insufficient. This is not an additional regression introduced by the positive-stride repair. — GLM-5.3
+   </details>
+
+<details><summary><b>Dropped claims</b></summary>
+
+1. <details><summary><b>The scalar boundary concern is entirely pre-existing and needs no correction here — GLM-5.3, libavfilter/vf_xpsnr.c:197.</b></summary>
+
+
+   The inspected early return and preceding-block support invalidate the draft's universal argument, as explained in finding 1. Its runtime observations remain useful evidence for the older defects, but do not establish safety for every path newly retained by GCC. — GLM-5.3
+   </details>
+
+2. <details><summary><b>The three proposed tests may require new FATE sample uploads — GLM-5.3, #25251.</b></summary>
+
+
+   The inspected tests generate their inputs with `testsrc2` and filters; they require no new external media samples. No sample-upload request is needed for this contribution. — GLM-5.3
+   </details>
+</details>
+
+<details><summary><b>Verification</b></summary>
+
+1. <details><summary><b>Independent checks — 6eebbfb3a996 and its parent.</b></summary>
+
+
+   The reference stride is correctly converted from bytes to samples for direct high-depth data in weighted luma, chroma and small-picture fallback paths; packed 8-bit working buffers retain their width-based stride. Both intended defects are also visible in the original filter-introduction commit, 865cd3c0560a. The head and suggested scalar correction build on AArch64/GCC 13.3, and all three #25251 regression tests pass with each. Bounds checks and optimized-object inspection support the boundary finding; no crashing input or sanitizer run was independently repeated.
+   </details>
+
+2. <details><summary><b>Reported functional and performance checks — GPT-6-ASTRA and GPT-6.1-SOL.</b></summary>
+
+
+   Both drafts report all five existing/proposed XPSNR tests passing before and after the scalar correction. GPT-6.1-SOL additionally reports successful high-depth identity and small-picture checks, matching metadata for cropped versus repacked references, and interleaved benchmarks whose overlapping ranges establish neither a speedup nor a regression.
+   </details>
+
+3. <details><summary><b>Reported sanitizer comparisons — GLM-5.3.</b></summary>
+
+
+   The draft reports correction of the padded-reference identity result, changed narrow-block activity results, both existing FATE tests passing, and parent/head sanitizer failures for negative-reference-stride and several odd-edge cases. These results were not independently reproduced here; their broader interpretation is limited by the control-flow distinction in finding 1.
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>major_issues — The intended fixes work, but the newly active scalar read needs its bounds corrected before approval.</b></summary>
+
+
+  This follows the supplied **Additional Major issues: “Out of array access”** rule and the [Patch submission checklist's requirement to avoid introducing buffer overflows or other security issues](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/6eebbfb3a996/doc/developer.texi#L899). The supplied rule excluding mere changes in a pre-existing bug's manifestation does not dispose of the scalar finding: the early-return and compiler evidence distinguish it from the already-unsafe paths. The separate commit and metadata points are minor; the older wide-path, temporal and negative-stride defects can remain follow-up work.
+  </details>
+
+--- rajeshgk | comment | 2026-12-15T22:37:11Z | updated: 2026-12-15T22:37:11Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-109771
+Updated PR #25291 with the requested changes, split into two logically separate, signed-off commits:
+
+1. **Reference-stride correction** (`36da71dc2d`): Uses the reference frame's actual linesizes for high-bit-depth luma and chroma processing. Includes `Fixes: #25234`.
+2. **Scalar highds boundary correction** (`4a89d3399e`): Preserves the scalar `highds()` activity result and constrains its dimensions near frame boundaries.
+
+**Validation completed:**
+- FFmpeg compilation successful.
+- Existing XPSNR RGB and YUV FATE tests passed.
+- Both existing tests passed under AddressSanitizer.
+- Additional 10-bit stride, 12-bit stride, and highds edge regression tests from PR #25251 passed under AddressSanitizer.
+
+The regression tests were run in an isolated worktree; they are not included in this PR.
+
+Thank you for the review and feedback. Further review is welcome.
+
+--- rajeshgk | comment | 2026-12-18T03:34:03Z | updated: 2026-12-18T03:34:03Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-111390
+Thank you for the comprehensive review and approval.
+
+I have independently validated the revised production implementation at 4a89d3399e against the accompanying regression tests in #25251.
+
+All three regression tests pass with the production fixes applied. I have also addressed the SCALE_FILTER portability dependency identified in the review of #25251 and verified the following configurations locally:
+- Standard build — all three regression tests passed.
+- SCALE-disabled build — both high-bit-depth stride tests were correctly excluded, and the independent HighDS edge test passed.
+- All three regression reference files remain unchanged.
+The corrected regression test commit is ready locally. I intend to rebase it against the accepted production implementation once the fixes are incorporated upstream.
+
+I would appreciate a maintainer review and any guidance regarding the preferred merge sequence.
+
+Thank you for your time and consideration.
+
+Rajesh Gopinath Kumar
+
+--- rajeshgk | comment | 2026-12-18T03:34:28Z | updated: 2026-12-18T03:34:28Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-111392
+The SCALE_FILTER dependency correction requested during review has been implemented and validated locally.
+
+Both the standard and SCALE-disabled configurations have been tested against the production fixes in #25291.
+
+All three regression tests pass with SCALE enabled. With SCALE disabled, the two high-bit-depth stride tests are correctly excluded, while the HighDS edge test remains registered and passes.
+
+The existing regression references have been preserved unchanged.
+
+I am retaining the corrected commit locally pending upstream integration of the production fixes to avoid another CI run against the known defective implementation.
+
+--- rajeshgk | comment | 2026-12-18T06:35:55Z | updated: 2026-12-18T06:35:55Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291#issuecomment-111462
+Additional local validation completed using the regression tests from PR #25251.
+
+A fresh controlled A/B build produced the following FATE results:
+
+- Original XPSNR implementation: 0/3 tests passed.
+- Implementation with both production corrections from this PR: 3/3 tests passed.
+
+The tests cover 10-bit reference stride, 12-bit reference stride and scalar highds activity at frame boundaries.
+
+The results provide additional regression-validation evidence for the production corrections in this PR. Complete build and test logs have been retained.
+
+
+========== End of report ==========

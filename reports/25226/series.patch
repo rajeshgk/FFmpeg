@@ -1,0 +1,272 @@
+From 6302f269afdb09cd1da99657ccefc10524bc8691 Mon Sep 17 00:00:00 2001
+From: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Date: Mon, 19 Oct 2026 15:52:54 -0500
+Subject: [PATCH] fate: add RTP packet-size boundary regression tests
+
+Add seven RTP packet-size boundary cases covering MPEG video, MP2, and
+PCM S16BE. Print observed header and packet-write status, media packet
+counts and maximum sizes, and RTCP packet counts for comparison with
+the FATE reference output. Include an MP2 frame that fits the payload
+limit only when its four-byte payload header is excluded, to exercise
+the fragmentation threshold fix.
+
+Provide a header-only mode for safe comparison with older RTP muxers.
+The full PCM regression requires the RTP packet-size fixes from #25222
+to avoid the legacy nonterminating packetization loop.
+
+Free the custom AVIO buffer separately from its context.
+
+Assisted-by: Fairy
+---
+ libavformat/Makefile                  |   1 +
+ libavformat/tests/rtpenc_packetsize.c | 195 ++++++++++++++++++++++++++
+ tests/fate/libavformat.mak            |   4 +
+ tests/ref/fate/rtpenc-packetsize      |   7 +
+ 4 files changed, 207 insertions(+)
+ create mode 100644 libavformat/tests/rtpenc_packetsize.c
+ create mode 100644 tests/ref/fate/rtpenc-packetsize
+
+diff --git a/libavformat/Makefile b/libavformat/Makefile
+index 0d93267fc21..9b5a4f7016e 100644
+--- a/libavformat/Makefile
++++ b/libavformat/Makefile
+@@ -793,6 +793,7 @@ TESTPROGS = codecstring                                                 \
+             seek_utils
+ TESTPROGS-$(CONFIG_RTPDEC)               += rtpdec
+ TESTPROGS-$(and $(CONFIG_AC3_PARSER),$(CONFIG_AC3_DECODER)) += parse_skip_samples
++TESTPROGS-$(CONFIG_RTP_MUXER)             += rtpenc_packetsize
+ #           async                                                       \
+ 
+ FIFO-MUXER-TESTPROGS-$(CONFIG_NETWORK)   += fifo_muxer
+diff --git a/libavformat/tests/rtpenc_packetsize.c b/libavformat/tests/rtpenc_packetsize.c
+new file mode 100644
+index 00000000000..351b5404b12
+--- /dev/null
++++ b/libavformat/tests/rtpenc_packetsize.c
+@@ -0,0 +1,195 @@
++/*
++ * RTP packet-size boundary regression tests.
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#include <stdio.h>
++#include <string.h>
++
++#include "libavformat/avformat.h"
++#include "libavutil/mem.h"
++
++typedef struct Output {
++    int max_packet_size;
++    int packets;
++    int rtcp_packets;
++} Output;
++
++static int write_packet(void *opaque, const uint8_t *buf, int size)
++{
++    Output *out = opaque;
++
++    /*
++     * RTCP sender reports are independent control packets.
++     * The RTP media packet-size limit does not apply to them.
++     */
++    if (size >= 8 &&
++        (buf[0] >> 6) == 2 &&
++        buf[1] == 200 &&
++        ((buf[2] << 8) | buf[3]) == 6) {
++        out->rtcp_packets++;
++        return size;
++    }
++
++    if (size > out->max_packet_size)
++        out->max_packet_size = size;
++
++    out->packets++;
++    return size;
++}
++
++static int run_case(enum AVCodecID codec_id, int packet_size,
++                    int write_payload)
++{
++    AVFormatContext *fmt = NULL;
++    AVIOContext *avio = NULL;
++    AVStream *st;
++    Output output = { 0 };
++    uint8_t *buffer = NULL;
++    AVPacket *pkt = NULL;
++    int ret;
++    int result = 1;
++    int header_written = 0;
++    int packet_written = 0;
++
++    ret = avformat_alloc_output_context2(&fmt, NULL, "rtp", NULL);
++    if (ret < 0 || !fmt)
++        goto end;
++
++    st = avformat_new_stream(fmt, NULL);
++    if (!st)
++        goto end;
++
++    st->codecpar->codec_id = codec_id;
++
++    if (codec_id == AV_CODEC_ID_PCM_S16BE ||
++        codec_id == AV_CODEC_ID_MP2) {
++        st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
++        st->codecpar->sample_rate = 44100;
++        st->codecpar->ch_layout.nb_channels = 1;
++    } else {
++        st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
++        st->codecpar->width = 64;
++        st->codecpar->height = 64;
++    }
++
++    buffer = av_malloc(4096);
++    if (!buffer)
++        goto end;
++
++    avio = avio_alloc_context(buffer, 4096, 1, &output,
++                              NULL, write_packet, NULL);
++    if (!avio)
++        goto end;
++    buffer = NULL;
++
++    avio->max_packet_size = packet_size;
++    fmt->pb = avio;
++    fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
++    fmt->packet_size = packet_size;
++
++    ret = avformat_write_header(fmt, NULL);
++    if (ret >= 0)
++        header_written = 1;
++
++    /*
++     * MPEG video and audio must reject undersized RTP packets at header
++     * initialization. Avoid writing those invalid packets because older
++     * implementations can enter nonterminating packetization loops.
++     *
++     * PCM sample alignment is checked during packet writing, so PCM
++     * rejection cases must still exercise av_write_frame().
++     */
++    if (ret >= 0 && write_payload) {
++        pkt = av_packet_alloc();
++        if (!pkt)
++            goto end;
++
++        ret = av_new_packet(pkt, 128);
++        if (ret < 0)
++            goto end;
++
++        memset(pkt->data, 0x55, pkt->size);
++        pkt->stream_index = 0;
++        pkt->pts = 0;
++        pkt->dts = 0;
++        pkt->duration = 1;
++
++        packet_written = 1;
++        ret = av_write_frame(fmt, pkt);
++    }
++
++    if (avio)
++        avio_flush(avio);
++
++    printf("%-12s size=%-3d header=%s write=%s packets=%d max_size=%d rtcp=%d\n",
++           avcodec_get_name(codec_id), packet_size,
++           header_written ? "ok" : "error",
++           !packet_written ? "skipped" : ret < 0 ? "error" : "ok",
++           output.packets, output.max_packet_size, output.rtcp_packets);
++    result = 0;
++
++end:
++    if (header_written && ret >= 0)
++        av_write_trailer(fmt);
++
++    av_packet_free(&pkt);
++
++    if (fmt)
++        fmt->pb = NULL;
++
++    if (avio) {
++        av_freep(&avio->buffer);
++        avio_context_free(&avio);
++    }
++
++    av_free(buffer);
++    avformat_free_context(fmt);
++
++    return result;
++}
++
++int main(int argc, char **argv)
++{
++    int failures = 0;
++    int header_only = argc == 2 &&
++                      !strcmp(argv[1], "--header-only");
++
++    if (argc > 1 && !header_only) {
++        fprintf(stderr, "Usage: %s [--header-only]\n", argv[0]);
++        return 2;
++    }
++
++    failures += run_case(AV_CODEC_ID_MPEG1VIDEO, 16, 0);
++    failures += run_case(AV_CODEC_ID_MPEG1VIDEO, 17, 1);
++    failures += run_case(AV_CODEC_ID_MP2, 16, 0);
++    failures += run_case(AV_CODEC_ID_MP2, 17, 1);
++    failures += run_case(AV_CODEC_ID_MP2, 140, 1);
++
++    /*
++     * PCM rejection occurs during packet writing. Older RTP muxers
++     * can enter a nonterminating loop when the payload cannot fit
++     * a complete sample. Skip PCM in header-only baseline mode.
++     */
++    if (!header_only) {
++        failures += run_case(AV_CODEC_ID_PCM_S16BE, 13, 1);
++        failures += run_case(AV_CODEC_ID_PCM_S16BE, 14, 1);
++    }
++
++    return failures ? 1 : 0;
++}
+diff --git a/tests/fate/libavformat.mak b/tests/fate/libavformat.mak
+index cfab7413692..95ad8c245fc 100644
+--- a/tests/fate/libavformat.mak
++++ b/tests/fate/libavformat.mak
+@@ -102,6 +102,10 @@ FATE_LIBAVFORMAT-$(CONFIG_FFRTMPCRYPT_PROTOCOL) += fate-rtmpdh
+ fate-rtmpdh: libavformat/tests/rtmpdh$(EXESUF)
+ fate-rtmpdh: CMD = run libavformat/tests/rtmpdh$(EXESUF)
+ 
++FATE_LIBAVFORMAT-$(CONFIG_RTP_MUXER) += fate-rtpenc-packetsize
++fate-rtpenc-packetsize: libavformat/tests/rtpenc_packetsize$(EXESUF)
++fate-rtpenc-packetsize: CMD = run libavformat/tests/rtpenc_packetsize$(EXESUF)
++
+ FATE_LIBAVFORMAT-$(CONFIG_RTPDEC) += fate-rtpdec
+ fate-rtpdec: libavformat/tests/rtpdec$(EXESUF)
+ fate-rtpdec: CMD = run libavformat/tests/rtpdec$(EXESUF)
+diff --git a/tests/ref/fate/rtpenc-packetsize b/tests/ref/fate/rtpenc-packetsize
+new file mode 100644
+index 00000000000..3207a175be3
+--- /dev/null
++++ b/tests/ref/fate/rtpenc-packetsize
+@@ -0,0 +1,7 @@
++mpeg1video   size=16  header=error write=skipped packets=0 max_size=0 rtcp=0
++mpeg1video   size=17  header=ok write=ok packets=128 max_size=17 rtcp=1
++mp2          size=16  header=error write=skipped packets=0 max_size=0 rtcp=0
++mp2          size=17  header=ok write=ok packets=128 max_size=17 rtcp=1
++mp2          size=140 header=ok write=ok packets=2 max_size=140 rtcp=1
++pcm_s16be    size=13  header=ok write=error packets=0 max_size=0 rtcp=1
++pcm_s16be    size=14  header=ok write=ok packets=64 max_size=14 rtcp=1
+-- 
+2.54.1
+

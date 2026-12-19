@@ -1,0 +1,521 @@
+From 7e7166ef2b83f67b1d063f4beda4ca760cf7814b Mon Sep 17 00:00:00 2001
+From: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Date: Mon, 19 Oct 2026 22:50:56 -0500
+Subject: [PATCH] swscale/graph: propagate pass execution errors
+
+Return callback failures from direct and slice-threaded execution
+and stop running subsequent passes after an error. Preserve negative
+legacy conversion results and Vulkan cleanup. Log failed Vulkan
+frame dependencies.
+
+Exercise direct and threaded graph execution with separate FATE
+references. Cover later-slice failure and recovery using the production
+worker, keeping direct tests available without threads.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+---
+ libswscale/Makefile                     |   3 +-
+ libswscale/graph.c                      |  59 +++++---
+ libswscale/graph.h                      |   4 +-
+ libswscale/ops_dispatch.c               |   6 +-
+ libswscale/tests/graph_error.c          | 171 ++++++++++++++++++++++++
+ libswscale/vulkan/ops.c                 |  16 ++-
+ tests/fate/libswscale.mak               |   8 ++
+ tests/ref/fate/sws-graph-error          |   7 +
+ tests/ref/fate/sws-graph-error-threaded |   7 +
+ 9 files changed, 253 insertions(+), 28 deletions(-)
+ create mode 100644 libswscale/tests/graph_error.c
+ create mode 100644 tests/ref/fate/sws-graph-error
+ create mode 100644 tests/ref/fate/sws-graph-error-threaded
+
+diff --git a/libswscale/Makefile b/libswscale/Makefile
+index 4c12c888c67..052d9c21575 100644
+--- a/libswscale/Makefile
++++ b/libswscale/Makefile
+@@ -49,7 +49,8 @@ SHLIBOBJS                    += log2_tab.o half2float.o
+ # Windows resource file
+ SHLIBOBJS-$(HAVE_GNU_WINDRES) += swscaleres.o
+ 
+-TESTPROGS = colorspace                                                  \
++TESTPROGS = graph_error                                                  \
++            colorspace                                                  \
+             floatimg_cmp                                                \
+             pixdesc_query                                               \
+             swscale                                                     \
+diff --git a/libswscale/graph.c b/libswscale/graph.c
+index a980af1ee14..45a52d84b2b 100644
+--- a/libswscale/graph.c
++++ b/libswscale/graph.c
+@@ -279,7 +279,7 @@ static void frame_shift(const SwsFrame *f, const int y, uint8_t *data[4])
+     }
+ }
+ 
+-static void run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
++static int run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
+                      const SwsPass *pass)
+ {
+     uint8_t *in_data[4], *out_data[4];
+@@ -309,9 +309,11 @@ static void run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
+             }
+         }
+     }
++
++    return 0;
+ }
+ 
+-static void run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
++static int run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
+                      const SwsPass *pass)
+ {
+     SwsInternal *c = pass->priv;
+@@ -330,24 +332,30 @@ static void run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
+         src += src_stride;
+         dst += dst_stride;
+     }
++
++    return 0;
+ }
+ 
+-static void run_xyz2rgb(const SwsFrame *out, const SwsFrame *in, int y, int h,
++static int run_xyz2rgb(const SwsFrame *out, const SwsFrame *in, int y, int h,
+                         const SwsPass *pass)
+ {
+     const SwsInternal *c = pass->priv;
+     c->xyz12Torgb48(c, out->data[0] + y * out->linesize[0], out->linesize[0],
+                     in->data[0] + y * in->linesize[0], in->linesize[0],
+                     out->width, h);
++
++    return 0;
+ }
+ 
+-static void run_rgb2xyz(const SwsFrame *out, const SwsFrame *in, int y, int h,
++static int run_rgb2xyz(const SwsFrame *out, const SwsFrame *in, int y, int h,
+                         const SwsPass *pass)
+ {
+     const SwsInternal *c = pass->priv;
+     c->rgb48Toxyz12(c, out->data[0] + y * out->linesize[0], out->linesize[0],
+                     in->data[0] + y * in->linesize[0], in->linesize[0],
+                     out->width, h);
++
++    return 0;
+ }
+ 
+ /***********************************************************************
+@@ -397,7 +405,7 @@ static inline SwsContext *slice_ctx(const SwsPass *pass, int y)
+     return sws;
+ }
+ 
+-static void run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
++static int run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
+                                 int y, int h, const SwsPass *pass)
+ {
+     SwsContext *sws = slice_ctx(pass, y);
+@@ -405,11 +413,16 @@ static void run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
+     uint8_t *in_data[4];
+     frame_shift(in, y, in_data);
+ 
+-    c->convert_unscaled(c, (const uint8_t *const *) in_data, in->linesize, y, h,
+-                        out->data, out->linesize);
++    int ret = c->convert_unscaled(c, (const uint8_t *const *) in_data,
++                                  in->linesize, y, h,
++                                  out->data, out->linesize);
++    if (ret < 0)
++        return ret;
++
++    return 0;
+ }
+ 
+-static void run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
++static int run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
+                                int y, int h, const SwsPass *pass)
+ {
+     SwsContext *sws = slice_ctx(pass, y);
+@@ -417,11 +430,16 @@ static void run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
+     uint8_t *out_data[4];
+     frame_shift(out, y, out_data);
+ 
+-    ff_swscale(c, (const uint8_t *const *) in->data, in->linesize, 0,
+-               sws->src_h, out_data, out->linesize, y, h);
++    int ret = ff_swscale(c, (const uint8_t *const *) in->data,
++                         in->linesize, 0, sws->src_h, out_data,
++                         out->linesize, y, h);
++    if (ret < 0)
++        return ret;
++
++    return 0;
+ }
+ 
+-static void run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
++static int run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
+                              int y, int h, const SwsPass *pass)
+ {
+     const SwsLut3D *lut = pass->graph->lut3d;
+@@ -431,6 +449,8 @@ static void run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
+ 
+     ff_sws_lut3d_apply_rgba64(lut, in_data[0], in->linesize[0], out_data[0],
+                               out->linesize[0], out->width, h);
++
++    return 0;
+ }
+ 
+ static void legacy_chr_pos(SwsGraph *graph, int *chr_pos, int override, int *warned)
+@@ -872,8 +892,8 @@ static int sws_graph_worker(void *priv, int jobnr, int threadnr, int nb_jobs,
+     const int slice_y = jobnr * pass->slice_h;
+     const int slice_h = FFMIN(pass->slice_h, pass->lines - slice_y);
+ 
+-    pass->run(graph->exec.output, graph->exec.input, slice_y, slice_h, pass);
+-    return 0;
++    return pass->run(graph->exec.output, graph->exec.input,
++                     slice_y, slice_h, pass);
+ }
+ 
+ SwsGraph *ff_sws_graph_alloc(void)
+@@ -1050,17 +1070,22 @@ int ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src)
+         graph->exec.pass   = pass;
+         graph->exec.input  = pass->input ? &pass->input->output->frame : &src_field;
+         graph->exec.output = pass->output->avframe ? &pass->output->frame : &dst_field;
++        int ret;
++
+         if (pass->setup) {
+-            int ret = pass->setup(graph->exec.output, graph->exec.input, pass);
++            ret = pass->setup(graph->exec.output, graph->exec.input, pass);
+             if (ret < 0)
+                 return ret;
+         }
+-
+         if (pass->num_slices == 1) {
+-            pass->run(graph->exec.output, graph->exec.input, 0, pass->lines, pass);
++            ret = pass->run(graph->exec.output, graph->exec.input,
++                            0, pass->lines, pass);
+         } else {
+-            avpriv_slicethread_execute2(graph->slicethread, pass->num_slices, 0);
++            ret = avpriv_slicethread_execute2(graph->slicethread,
++                                              pass->num_slices, 0);
+         }
++        if (ret < 0)
++            return ret;
+     }
+ 
+     return 0;
+diff --git a/libswscale/graph.h b/libswscale/graph.h
+index 7380a991ce5..774b0dd4d0b 100644
+--- a/libswscale/graph.h
++++ b/libswscale/graph.h
+@@ -42,8 +42,10 @@ typedef struct SwsGraph SwsGraph;
+ /**
+  * Output `h` lines of filtered data. `out` and `in` point to the
+  * start of the image buffer for this pass.
++ *
++ * Return 0 on success or a negative AVERROR code on failure.
+  */
+-typedef void (*SwsPassFunc)(const SwsFrame *out, const SwsFrame *in,
++typedef int (*SwsPassFunc)(const SwsFrame *out, const SwsFrame *in,
+                             int y, int h, const SwsPass *pass);
+ 
+ /**
+diff --git a/libswscale/ops_dispatch.c b/libswscale/ops_dispatch.c
+index 21e5535f14b..5a2bc1544a8 100644
+--- a/libswscale/ops_dispatch.c
++++ b/libswscale/ops_dispatch.c
+@@ -366,7 +366,7 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
+     return 0;
+ }
+ 
+-static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
++static int op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
+                         const int h, const SwsPass *pass)
+ {
+     const SwsOpPass *p = pass->priv;
+@@ -401,7 +401,7 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
+     if (!memcpy_in && !memcpy_out) {
+         /* Fast path (fully aligned/padded inputs and outputs) */
+         comp->func(&exec, comp->priv, 0, y, num_blocks, y + h);
+-        return;
++        return 0;
+     }
+ 
+     /* Non-aligned case (slow path); process main blocks as normal, and
+@@ -466,6 +466,8 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
+         copy_lines(exec.out[i], exec.out_stride[i],
+                    tail.out[i], tail.out_stride[i], lines, p->tail_size_out);
+     }
++
++    return 0;
+ }
+ 
+ /* Updates the plane copy (no-op) map for this operation list */
+diff --git a/libswscale/tests/graph_error.c b/libswscale/tests/graph_error.c
+new file mode 100644
+index 00000000000..885741b0ef0
+--- /dev/null
++++ b/libswscale/tests/graph_error.c
+@@ -0,0 +1,171 @@
++/*
++ * swscale graph error propagation regression tests
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++#include <errno.h>
++#include <stdatomic.h>
++#include <stdio.h>
++#include <string.h>
++
++#include "libavutil/error.h"
++#include "libavutil/frame.h"
++#include "libavutil/pixfmt.h"
++#include "libswscale/graph.h"
++
++typedef struct TestState {
++    int setup_error;
++    int setup_calls;
++    int error;
++    int fail_y;
++    atomic_int calls;
++    atomic_int failures;
++    atomic_int last_h;
++} TestState;
++
++static const char *status(int ret)
++{
++    switch (ret) {
++    case 0:               return "OK";
++    case AVERROR(EINVAL): return "EINVAL";
++    case AVERROR(ENOMEM): return "ENOMEM";
++    default:              return "unexpected";
++    }
++}
++
++static int test_setup(const SwsFrame *out, const SwsFrame *in,
++                      const SwsPass *pass)
++{
++    TestState *s = pass->priv;
++
++    s->setup_calls++;
++    return s->setup_error;
++}
++
++static int test_run(const SwsFrame *out, const SwsFrame *in,
++                    int y, int h, const SwsPass *pass)
++{
++    TestState *s = pass->priv;
++
++    atomic_fetch_add(&s->calls, 1);
++    if (y + h == pass->lines)
++        atomic_store(&s->last_h, h);
++    if (s->error && y == s->fail_y) {
++        atomic_fetch_add(&s->failures, 1);
++        return s->error;
++    }
++    return 0;
++}
++
++static void observe(const char *name, SwsGraph *graph, AVFrame *frame,
++                    TestState *first, TestState *second)
++{
++    int ret = ff_sws_graph_run(graph, frame, frame);
++
++    printf("%s %s setup=%d failures=%d downstream=%d", name, status(ret),
++           first->setup_calls, atomic_load(&first->failures),
++           atomic_load(&second->calls));
++    /* Other slices may already be running when one fails. */
++    if (!first->error || graph->num_threads == 1)
++        printf(" calls=%d last_h=%d", atomic_load(&first->calls),
++               atomic_load(&first->last_h));
++    putchar('\n');
++}
++
++static int run_case(const char *name, int threads, int height, int error,
++                    int fail_y, int setup_error, int downstream, int recover)
++{
++    TestState first = { .error = error, .fail_y = fail_y, .setup_error = setup_error };
++    TestState second = { 0 };
++    AVFrame frame = { .format = AV_PIX_FMT_GRAY8, .width = 4, .height = height };
++    SwsFormat fmt = ff_fmt_from_frame(&frame, 0);
++    SwsContext *ctx = sws_alloc_context();
++    SwsGraph *graph = ff_sws_graph_alloc();
++    SwsPass *pass;
++    int ret = AVERROR(ENOMEM);
++
++    if (!ctx || !graph)
++        goto done;
++    ctx->threads = threads;
++    ret = ff_sws_graph_init(graph, ctx, &fmt, &fmt);
++    if (ret < 0)
++        goto done;
++    if (!graph->noop || graph->num_passes != 1 ||
++        (threads > 1 && (!graph->slicethread || graph->passes[0]->num_slices < 2))) {
++        ret = AVERROR(EINVAL);
++        goto done;
++    }
++
++    /* Keep the production slice worker and the copy pass's slice geometry. */
++    pass = graph->passes[0];
++    pass->run   = test_run;
++    pass->setup = test_setup;
++    pass->priv  = &first;
++    if (downstream) {
++        SwsPass *next;
++
++        ret = ff_sws_graph_add_pass(graph, fmt.format, fmt.width, height,
++                                    pass, 0, 0, test_run, NULL, &second, NULL, &next);
++        if (ret < 0)
++            goto done;
++    }
++
++    observe(name, graph, &frame, &first, &second);
++    if (recover) {
++        first.error = 0;
++        first.setup_calls = 0;
++        atomic_store(&first.calls, 0);
++        atomic_store(&first.failures, 0);
++        atomic_store(&first.last_h, 0);
++        atomic_store(&second.calls, 0);
++        observe("recovery", graph, &frame, &first, &second);
++    }
++    ret = 0;
++
++done:
++    if (ret < 0)
++        fprintf(stderr, "%s: graph initialization failed (%d)\n", name, ret);
++    ff_sws_graph_free(&graph);
++    sws_free_context(&ctx);
++    return ret < 0;
++}
++
++int main(int argc, char **argv)
++{
++    const int invalid = AVERROR(EINVAL);
++    const int nomem   = AVERROR(ENOMEM);
++
++    if (argc == 1) {
++        return run_case("single-success", 1, 8, 0,       0, 0,       0, 0) ||
++               run_case("single-einval",  1, 8, invalid, 0, 0,       0, 0) ||
++               run_case("single-enomem",  1, 8, nomem,   0, 0,       0, 0) ||
++               run_case("setup-error",    1, 8, 0,       0, invalid, 1, 0) ||
++               run_case("first-error",    1, 8, invalid, 0, 0,       1, 0) ||
++               run_case("two-pass",       1, 8, 0,       0, 0,       1, 0) ||
++               run_case("single-line",    1, 1, 0,       0, 0,       0, 0);
++    }
++    if (argc != 2 || strcmp(argv[1], "threaded"))
++        return 1;
++
++    return run_case("success",     4, 8, 0,       0, 0, 0, 0) ||
++           run_case("einval",      4, 8, invalid, 0, 0, 0, 0) ||
++           run_case("enomem",      4, 8, nomem,   0, 0, 0, 0) ||
++           run_case("first-error", 4, 8, invalid, 0, 0, 1, 0) ||
++           run_case("later-error", 4, 8, invalid, 4, 0, 1, 1) ||
++           run_case("odd-height",  4, 7, 0,       0, 0, 0, 0);
++}
+diff --git a/libswscale/vulkan/ops.c b/libswscale/vulkan/ops.c
+index 910aac11e3e..404cbba8b84 100644
+--- a/libswscale/vulkan/ops.c
++++ b/libswscale/vulkan/ops.c
+@@ -92,7 +92,7 @@ typedef struct VulkanPriv {
+     int interlaced;
+ } VulkanPriv;
+ 
+-static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
++static int spirv_process(const SwsFrame *dst, const SwsFrame *src,
+                           int y, int h, const SwsPass *pass)
+ {
+     VulkanPriv *p = (VulkanPriv *) pass->priv;
+@@ -107,13 +107,17 @@ static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
+     err = ff_vk_exec_add_dep_frame(&p->s->vkctx, ec, src_f,
+                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+-    if (err < 0)
++    if (err < 0) {
++        av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan frame dependency failed: %s\n", av_err2str(err));
+         goto fail;
++    }
+     err = ff_vk_exec_add_dep_frame(&p->s->vkctx, ec, dst_f,
+                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+-    if (err < 0)
++    if (err < 0) {
++        av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan frame dependency failed: %s\n", av_err2str(err));
+         goto fail;
++    }
+ 
+     VkImageView src_views[AV_NUM_DATA_POINTERS];
+     VkImageView dst_views[AV_NUM_DATA_POINTERS];
+@@ -169,14 +173,12 @@ static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
+     if (err < 0)
+         goto error;
+     ff_vk_exec_wait(&p->s->vkctx, ec);
+-    return;
++    return 0;
+ 
+ fail:
+     ff_vk_exec_discard(&p->s->vkctx, ec);
+ error:
+-    /* SwsPassFunc has no way to return errors */
+-    av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan pass failed: %s\n",
+-           av_err2str(err));
++    return err;
+ }
+ 
+ static void free_fn(void *priv)
+diff --git a/tests/fate/libswscale.mak b/tests/fate/libswscale.mak
+index 2542869f57c..d7dd4436249 100644
+--- a/tests/fate/libswscale.mak
++++ b/tests/fate/libswscale.mak
+@@ -2,6 +2,14 @@ FATE_LIBSWSCALE += fate-sws-unscaled-threaded
+ fate-sws-unscaled-threaded: libswscale/tests/unscaled_threaded$(EXESUF)
+ fate-sws-unscaled-threaded: CMD = run libswscale/tests/unscaled_threaded$(EXESUF)
+ 
++FATE_LIBSWSCALE += fate-sws-graph-error
++fate-sws-graph-error: libswscale/tests/graph_error$(EXESUF)
++fate-sws-graph-error: CMD = run libswscale/tests/graph_error$(EXESUF)
++
++FATE_LIBSWSCALE-$(HAVE_THREADS) += fate-sws-graph-error-threaded
++fate-sws-graph-error-threaded: libswscale/tests/graph_error$(EXESUF)
++fate-sws-graph-error-threaded: CMD = run libswscale/tests/graph_error$(EXESUF) threaded
++
+ FATE_LIBSWSCALE += fate-sws-pixdesc-query
+ fate-sws-pixdesc-query: libswscale/tests/pixdesc_query$(EXESUF)
+ fate-sws-pixdesc-query: CMD = run libswscale/tests/pixdesc_query$(EXESUF)
+diff --git a/tests/ref/fate/sws-graph-error b/tests/ref/fate/sws-graph-error
+new file mode 100644
+index 00000000000..6e375291c10
+--- /dev/null
++++ b/tests/ref/fate/sws-graph-error
+@@ -0,0 +1,7 @@
++single-success OK setup=1 failures=0 downstream=0 calls=1 last_h=8
++single-einval EINVAL setup=1 failures=1 downstream=0 calls=1 last_h=8
++single-enomem ENOMEM setup=1 failures=1 downstream=0 calls=1 last_h=8
++setup-error EINVAL setup=1 failures=0 downstream=0 calls=0 last_h=0
++first-error EINVAL setup=1 failures=1 downstream=0 calls=1 last_h=8
++two-pass OK setup=1 failures=0 downstream=1 calls=1 last_h=8
++single-line OK setup=1 failures=0 downstream=0 calls=1 last_h=1
+diff --git a/tests/ref/fate/sws-graph-error-threaded b/tests/ref/fate/sws-graph-error-threaded
+new file mode 100644
+index 00000000000..24a12d33207
+--- /dev/null
++++ b/tests/ref/fate/sws-graph-error-threaded
+@@ -0,0 +1,7 @@
++success OK setup=1 failures=0 downstream=0 calls=4 last_h=2
++einval EINVAL setup=1 failures=1 downstream=0
++enomem ENOMEM setup=1 failures=1 downstream=0
++first-error EINVAL setup=1 failures=1 downstream=0
++later-error EINVAL setup=1 failures=1 downstream=0
++recovery OK setup=1 failures=0 downstream=1 calls=4 last_h=2
++odd-height OK setup=1 failures=0 downstream=0 calls=4 last_h=1
+-- 
+2.54.1
+

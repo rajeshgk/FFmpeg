@@ -1,0 +1,440 @@
+
+========== FFmpeg PR #25251   2026-12-19T21:38:03Z ==========
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251
+fate: add XPSNR high-bit-depth stride and highds regression tests
+Author       rajeshgk
+State        open    Merged: false    Draft: false    Mergeable: true
+Source       rajeshgk/FFmpeg / test/xpsnr-highbitdepth-regression
+Head SHA     4cab55d922657ee747cbc77df9d89952b5856f8b
+Target       master  0fe271704da52f0ea651263d8ca68e30238bb56f
+Created      2026-10-20T12:49:02Z
+Updated      2026-12-19T11:50:45Z
+Comments     10
+Labels       new
+Milestone    -
+Assignees    
+Requested    
+
+========== CI for 4cab55d922657ee747cbc77df9d89952b5856f8b ==========
+Overall: failure   Reported checks: 10
+failure: 8 | success: 2
+FAILURE | Test / Fate (Qemu, Linux, mips64) (pull_request) | Failing after 2m34s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/3
+FAILURE | Test / Fate (Qemu, Linux, ppc64) (pull_request) | Failing after 3m8s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/4
+FAILURE | Test / Fate (Qemu, Linux, riscv64) (pull_request) | Failing after 3m12s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/5
+FAILURE | Test / Fate (linux-aarch64, static, 64 bit) (pull_request) | Failing after 5m20s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/1
+FAILURE | Test / Fate (linux-amd64, static, 32 bit) (pull_request) | Failing after 6m7s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/0
+FAILURE | Test / Fate (linux-amd64, shared, 64 bit) (pull_request) | Failing after 6m39s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/2
+FAILURE | Test / Fate (Full, Linux, aarch64) (pull_request) | Failing after 8m28s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/6
+FAILURE | Test / Fate (Full, Wine, win64) (pull_request) | Failing after 15m49s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166254/jobs/7
+SUCCESS | Autolabel / Labeler (pull_request_target) | Successful in 12s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166288/jobs/0
+SUCCESS | Lint / Pre-Commit (pull_request) | Successful in 41s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166253/jobs/0
+Discussion comments retrieved: 10 | Formal reviews retrieved: 0
+
+========== Review history (automated approvals may be included) ==========
+No reviews retrieved
+
+========== Commits ==========
+4cab55d922657ee747cbc77df9d89952b5856f8b | Rajesh Gopinath Kumar | 2026-10-20T07:40:13-05:00
+fate: add XPSNR high-bit-depth stride and highds regression tests
+
+Add regression coverage for incorrect reference-plane stride
+handling in 10-bit and 12-bit XPSNR calculations.
+
+Cover the ignored highds() activity return value using a narrow
+right-edge difference.
+
+Verify XPSNR frame metadata against reference results and propagate
+FFmpeg execution failures.
+
+Require the scale filter for the high-bit-depth stride tests to
+allow pixel format conversion on big-endian systems. Keep the
+8-bit highds edge test independent of the scale filter.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+
+
+
+========== Changed files ==========
+Retrieved 5 files | +40 -0
+changed | +14 -0 | tests/fate-run.sh
+changed | +14 -0 | tests/fate/filter-video.mak
+added | +4 -0 | tests/ref/fate/filter-xpsnr-highds-edge
+added | +4 -0 | tests/ref/fate/filter-xpsnr-stride-10bit
+added | +4 -0 | tests/ref/fate/filter-xpsnr-stride-12bit
+
+========== Referenced PRs and issues (mentions do not establish dependencies) ==========
+PR #25291 | avfilter/xpsnr: fix reference stride and scalar highds activity | rajeshgk | open | merged: false | mergeable: true | updated: 2026-12-19T11:47:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25291
+PR #25246 | avfilter/vf_xpsnr: use reference frame linesize for high-bit-depth stride | SurbhiAgarwal1 | open | merged: false | mergeable: true | updated: 2026-12-19T11:47:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25246
+PR #25489 | avfilter/vf_xpsnr: use the reference frame's stride for high bit depth | koorchik | open | merged: false | mergeable: true | updated: 2026-12-19T11:47:13Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25489
+
+========== Description ==========
+## Summary
+
+Add three FATE regression tests covering correctness defects in the XPSNR video filter.
+
+| Regression test | Coverage |
+|---|---|
+| `filter-xpsnr-stride-10bit` | Incorrect 10-bit reference-plane stride |
+| `filter-xpsnr-stride-12bit` | Incorrect 12-bit reference-plane stride |
+| `filter-xpsnr-highds-edge` | Ignored scalar `highds()` activity return value |
+
+## Production dependency
+
+The regression tests depend on the corresponding production corrections proposed in PR #25291, subject to maintainer coordination with overlapping implementation proposals #25246 and #25489.
+
+This test series should not be merged before the corresponding production fixes are integrated.
+
+## Controlled regression validation
+
+Fresh baseline and corrected builds were compiled using identical compiler settings and build configurations.
+
+| Regression test | Original implementation | With #25291 fixes |
+|---|---|---|
+| 10-bit stride | FAIL | PASS |
+| 12-bit stride | FAIL | PASS |
+| Highds edge | FAIL | PASS |
+
+All three regression tests intentionally fail against the original defective implementation and pass with the corrected implementation.
+
+## Review corrections
+
+The following corrections requested by Forgejo_Fairy have been implemented and validated locally in commit `4cab55d922`:
+
+- Added the `SCALE_FILTER` dependency to the high-bit-depth stride tests to support pixel format conversion on big-endian systems.
+- Retained the independent 8-bit highds edge test without a SCALE dependency.
+- Added the `Signed-off-by` trailer.
+- Preserved all three regression reference files unchanged.
+
+## Portability validation
+
+- SCALE-enabled configuration: all three regression tests passed.
+- SCALE-disabled configuration: both high-bit-depth stride tests were correctly excluded, while the highds edge test remained registered and passed.
+- No external FATE samples are required.
+- Patch integrity and whitespace checks passed.
+
+## CI and integration status
+
+The corrected regression revision has been published in
+commit `4cab55d922`.
+
+The earlier workflow run `102956` recorded historical FATE
+failures against the original production implementation.
+
+The regression tests intentionally reproduce the underlying
+XPSNR correctness defects and have been independently
+validated against the corrected production implementation
+in PR #25291.
+
+Controlled regression validation confirmed:
+
+- Original implementation: 0/3 regression tests passed.
+- Corrected implementation: 3/3 regression tests passed.
+
+This test-only PR remains dependent on upstream integration
+of the corresponding production corrections.
+
+Following production integration, the regression series
+will be rebased if necessary and subjected to fresh
+cross-platform CI validation.
+
+Complete local build logs, source fingerprints and numerical
+regression results have been retained for reproducibility.
+
+========== reviews (full text) ==========
+
+========== comments (full text) ==========
+--- rajeshgk | comment | 2026-10-20T12:53:39Z | updated: 2026-10-20T12:53:39Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-73291
+### Request for CI workflow approval
+
+Could a maintainer please review and approve the pending CI workflows for this pull request when convenient?
+
+This PR adds three FATE regression tests for XPSNR correctness:
+
+- 10-bit reference-plane stride handling
+- 12-bit reference-plane stride handling
+- `highds()` activity calculation at narrow frame boundaries
+
+**Dependency:** FFmpeg PR #25246.
+
+All three tests have been validated locally against both the original and corrected implementations. The tests pass with the fixes and intentionally fail without them.
+
+The current CI checks report **"Blocked by required conditions"**, with workflows awaiting review.
+
+Please note that this test-only PR should not be merged before the production fixes in #25246.
+
+Thank you for your review.
+
+--- rajeshgk | comment | 2026-10-21T13:54:55Z | updated: 2026-10-21T13:54:55Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-74366
+### Local RED/GREEN regression validation — PASS (3/3)
+
+Validated the three FATE XPSNR regression tests from PR #25251 using separate worktrees at the same test commit (`845cbd1a898bd4b3ee61fef92a0cf7ce066e7003`).
+
+| FATE test | RED: original implementation | GREEN: PR #25246 fixes |
+|---|---|---|
+| `filter-xpsnr-stride-10bit` | FAIL (finite scores instead of `inf`) | PASS |
+| `filter-xpsnr-stride-12bit` | FAIL (finite scores instead of `inf`) | PASS |
+| `filter-xpsnr-highds-edge` | FAIL (scores differ from reference) | PASS |
+
+**GREEN fixes:** `32df5f5d92` (high-bit-depth reference stride) and `dadabe9ab4` (HighDS activity return value).
+
+Both worktrees were configured with identical options and compiled successfully. All three tests failed against the original implementation and passed with both production fixes applied.
+
+Verified that the GREEN worktree modifies only `libavfilter/vf_xpsnr.c` (8 insertions, 5 deletions); FATE reference files remain unchanged.
+
+This confirms the local regression behavior. Upstream CI results require separate verification.
+
+
+--- rajeshgk | comment | 2026-10-21T14:18:57Z | updated: 2026-10-21T14:18:57Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-74411
+### FATE CI failure analysis — expected RED results
+
+Investigated all eight failed FATE jobs for PR #25251 (workflow run 102956).
+
+All eight configurations report failures in the new XPSNR stride regression tests. Seven also report a HighDS-edge failure; the Linux amd64 static 32-bit job did not report that failure.
+
+The failures are consistent with the production defects addressed by dependency PR #25246.
+
+On Linux amd64 shared 64-bit (job 167343), the unpatched implementation produces:
+
+- 10-bit stride: Y/U/V = -6.660117 / -6.443189 / -6.489264; expected `inf` for all components.
+- 12-bit stride: Y/U/V = 5.325493 / 5.102811 / 5.015535; expected `inf` for all components.
+- HighDS edge: Y/U/V = 43.014912 / 47.981453 / 38.588398; expected 43.088905 / 48.019009 / 38.626488.
+
+Independent local RED/GREEN validation confirms that all three tests fail without the production fixes and pass when the two fixes from PR #25246 are applied.
+
+Validation report:
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-74366
+
+These observations support retaining PR #25251 as a separate regression-test contribution dependent on PR #25246. The expected FATE references should not be changed to match the unpatched implementation.
+
+
+--- Forgejo_Fairy | comment | 2026-10-25T15:57:58Z | updated: 2026-10-25T15:57:58Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-76391
+LLM-GPT-6-ASTRA combined review of 845cbd1a898b.
+
+<!--
+Scope GPT-6-ASTRA [code review]: Reviewed the commit, all five changed files, supplied discussion, FATE runner/comparator and dependency machinery, XPSNR runtime/format negotiation, testsrc2/drawing support, framesync, developer/filter-design guidance and related discussions; consulted the XPSNR paper. Reported minimal AArch64/GCC 13.3 and big-endian MIPS64/GCC 12 QEMU tests, comparator checks, syntax and whitespace checks. No full FATE or independent production memory-safety investigation.
+Scope GPT-6.1-SOL [design review]: Reviewed every changed hunk and commit message against the parent, supplied/exported discussion, comparator, FATE registration/execution, relevant XPSNR paths and project guidance; consulted the paper and Fraunhofer implementation. Reported AArch64 and big-endian PowerPC32 QEMU tests, dependency correction and failure-propagation checks. No full FATE, benchmarks, sanitizers or native Windows/macOS/BSD tests.
+Scope GLM-5.3 [code review]: Reviewed every changed hunk, the metadata comparator and the two production defects being tested. Reported AArch64/x86-64 tests before and after both candidate production series, isolated stride-fix testing, failure propagation, registration and whitespace checks. No other production code reviewed.
+Scope combiner: Verified the commit against its parent, commit metadata, supplied/exported discussion, relevant developer rules, format negotiation, drawing support, FATE registration and comparator behavior. Built big-endian MIPS64/GCC 12 under QEMU; confirmed the missing-scale failure with both production fixes applied, tested the dependency correction and all three unchanged references with scale enabled, and checked invalid-graph failure propagation, comparator rejection, shell syntax and whitespace. No full FATE or production memory-safety retesting.
+-->
+
+### Replies
+
+1. <details><summary><b>Reply — The supplied CI failures support the documented production dependency — rajeshgk, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-74411">CI analysis</a>.</b></summary>
+
+
+   All eight supplied excerpts show stride-test mismatches; seven also show the edge-test mismatch. For example, the [full AArch64 job](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/102956/jobs/6), described as “Failing after 6m46s,” reaches all three comparisons. This also supersedes the earlier [workflow-approval request](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-73291): those jobs executed. The [32-bit x86 excerpt](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/102956/jobs/0) shows no edge-test invocation, so it does not establish a pass.
+
+   Keep the references and the declared merge ordering. After the outstanding implementation review in #25246/#25291 is resolved, rebase onto the accepted fixes and rerun CI. The additional configuration failure below remains even with the production fixes applied. — GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3
+   </details>
+
+### Findings
+
+1. <details><summary><b>Moderate — The stride tests omit a required scale-filter dependency — 845cbd1a898b, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/845cbd1a898b/tests/fate/filter-video.mak#L979">tests/fate/filter-video.mak:979</a>.</b></summary>
+
+
+   The graphs force `yuv420p10le`/`yuv420p12le`, while XPSNR accepts native-endian high-depth formats. On big-endian MIPS64, both tests appear in `fate-list` with `scale` disabled and fail with `'scale' filter not present, cannot convert formats.` I reproduced this with both production fixes applied; the independent 8-bit edge test passes.
+
+   Please replace the first dependency declaration with:
+
+       FATE_FILTER_XPSNR-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER SPLIT_FILTER XPSNR_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER NULL_MUXER PIPE_PROTOCOL) += \
+           fate-filter-xpsnr-stride-10bit \
+           fate-filter-xpsnr-stride-12bit
+
+   This correction excludes only the stride tests when scale is unavailable. With scale enabled, all three tests pass with unchanged references. Switching to native-endian format names alone would not remove the dependency: `testsrc2` obtains its formats from drawing support, which rejects big-endian formats. — GPT-6-ASTRA; GPT-6.1-SOL
+   </details>
+
+2. <details><summary><b>Minor — The commit lacks a sign-off — 845cbd1a898b, commit message.</b></summary>
+
+
+   Please add your `Signed-off-by:` trailer when amending, as requested by the [Patch submission checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/845cbd1a898b/doc/developer.texi#L874). `git commit --amend --no-edit --signoff` uses your configured identity. — GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3
+   </details>
+
+<details><summary><b>Dropped claims</b></summary>
+
+1. <details><summary><b>The test code has no correctness issue — GLM-5.3, tests/fate/filter-video.mak:979.</b></summary>
+
+
+   Its successful configurations do not cover the missing-scale case. The inspected format restrictions and independently reproduced failure establish finding 1. — GLM-5.3
+   </details>
+
+2. <details><summary><b>The helper needs a neutral name or consolidation — GLM-5.3, tests/fate-run.sh:537.</b></summary>
+
+
+   The new helper accepts a graph and preserves FFmpeg failure status through a temporary file; the older helpers construct different graphs and use pipelines. Reuse could be useful later, but the draft establishes no concrete maintenance cost requiring a refactor here. Naming alone is a preference, so this is not a finding. — GLM-5.3
+   </details>
+
+3. <details><summary><b>Matching observed scores proves universal determinism and tolerance safety — GLM-5.3, tests/ref/fate/filter-xpsnr-highds-edge:2.</b></summary>
+
+
+   The reported runs and my MIPS64 run support the existing reference and tolerance on those configurations. They do not prove identical behavior on every platform. No tolerance defect is established, and no change is requested. — GLM-5.3
+   </details>
+</details>
+
+<details><summary><b>Verification</b></summary>
+
+1. <details><summary><b>Independent checks — 845cbd1a898b with local integration patches.</b></summary>
+
+
+   The dependency correction and three reference files passed the MIPS64 checks described above. An invalid graph produces a FATE failure. The comparator treats `inf` as an exact string; finite, empty and truncated identity output do not match the reference. Shell syntax and whitespace checks pass. Inputs are generated internally, so no sample upload is needed.
+   </details>
+
+2. <details><summary><b>Reported regression coverage — all three drafts.</b></summary>
+
+
+   All report failures before the production fixes, passing stride tests after 32df5f5d9235 alone, and all three passing after dadabe9ab438. GPT-6.1-SOL also reports the two existing XPSNR tests passing; GLM-5.3 reports compatibility with 6eebbfb3a996. GPT-6-ASTRA and GPT-6.1-SOL report additional big-endian MIPS64 and PowerPC32 validation respectively.
+   </details>
+
+3. <details><summary><b>Conditional integration coverage — GLM-5.3's note about further production revisions.</b></summary>
+
+
+   The supplied earlier reviews report unchanged results with the proposed scalar-bound correction. I did not independently retest that combination here. Compatibility with the final revised implementation remains to be checked; a changed result should be explained before any reference is regenerated. — GLM-5.3
+   </details>
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — Correct the portability dependency before approval.</b></summary>
+
+
+  The tests provide useful coverage and leave production behavior unchanged, matching the supplied `moderate_issues` disposition rather than a new production regression or compilation failure. The confirmed configuration-dependent FATE failure conflicts with the supplied rule that **FATE tests must be portable** and the [Development Policy requirement not to break regression tests](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/845cbd1a898b/doc/developer.texi#L453). The sign-off is minor, and the already-declared production dependency remains a merge-order requirement.
+  </details>
+
+--- rajeshgk | comment | 2026-12-18T06:35:03Z | updated: 2026-12-18T06:35:03Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-111460
+**Reproducible XPSNR regression validation against PR #25291**
+
+I performed a fresh, controlled A/B FATE validation using regression-test revision `845cbd1a89`, with identical compiler settings and build configurations.
+
+The only source difference between the two builds was `libavfilter/vf_xpsnr.c`, incorporating the production corrections from PR #25291:
+
+- `36da71dc2d` — fix high-bit-depth reference stride.
+- `4a89d3399e` — fix scalar highds activity at frame boundaries.
+
+**FATE results**
+
+| Regression test | Original implementation | Corrected implementation |
+|---|---|---|
+| filter-xpsnr-stride-10bit | FAIL | PASS |
+| filter-xpsnr-stride-12bit | FAIL | PASS |
+| filter-xpsnr-highds-edge | FAIL | PASS |
+
+The highds edge regression produces the following numerical differences:
+
+| Component | Original | Corrected |
+|---|---:|---:|
+| Y | 43.014912 | 43.088905 |
+| U | 47.981453 | 48.019009 |
+| V | 38.588398 | 38.626488 |
+
+All three regression tests pass with the combined production corrections.
+
+These results demonstrate the dependency of this regression-test series on PR #25291. Once the production fixes are integrated upstream, this branch can be rebased and CI validation repeated.
+
+Complete source fingerprints, build logs and FATE results have been retained for reproducibility.
+
+--- rajeshgk | comment | 2026-12-18T06:43:02Z | updated: 2026-12-18T06:43:02Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-111464
+**Controlled A/B FATE regression validation completed**
+
+Using regression-test revision `845cbd1a89`, I performed fresh baseline and corrected builds with identical compiler and configuration settings. The only source difference was `libavfilter/vf_xpsnr.c`, incorporating the production corrections from PR #25291.
+
+All three regression tests fail against the original implementation and pass with the corrected implementation.
+
+**Detailed numerical results:**
+
+| Test | Component | Baseline | Corrected |
+|---|---|---:|---:|
+| 10-bit stride | Y | 11.240103 | inf |
+| 10-bit stride | U | 8.376133 | inf |
+| 10-bit stride | V | 8.596988 | inf |
+| 12-bit stride | Y | 11.252885 | inf |
+| 12-bit stride | U | 8.384114 | inf |
+| 12-bit stride | V | 8.604013 | inf |
+| Highds edge | Y | 43.014912 | 43.088905 |
+| Highds edge | U | 47.981453 | 48.019009 |
+| Highds edge | V | 38.588398 | 38.626488 |
+
+The baseline failures are genuine numerical mismatches rather than compilation or execution failures.
+
+Both high-bit-depth stride tests were additionally reproduced through direct execution of the baseline and corrected binaries.
+
+These results demonstrate the dependency of the regression-test series on the production corrections in PR #25291.
+
+Complete source fingerprints, build logs, FATE failure diffs and checksum-verified validation reports have been retained for reproducibility.
+
+--- rajeshgk | comment | 2026-12-18T13:54:29Z | updated: 2026-12-18T13:54:29Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-112007
+**XPSNR regression validation update**
+
+Fresh, controlled A/B builds using revision `845cbd1a89` produced the following FATE results:
+
+| Regression test | Baseline | With PR #25291 fixes |
+|---|---|---|
+| filter-xpsnr-stride-10bit | FAIL | PASS |
+| filter-xpsnr-stride-12bit | FAIL | PASS |
+| filter-xpsnr-highds-edge | FAIL | PASS |
+
+Both high-bit-depth stride tests incorrectly return finite XPSNR values in the original implementation and correctly return infinity after applying the production fixes.
+
+The historical CI workflow run `102956` records eight failed FATE jobs. The Linux AMD64 static 32-bit job successfully completed configuration and compilation but failed during FATE execution. Its detailed execution logs have since been purged, preventing independent verification of the precise historical failure cause.
+
+The controlled local results demonstrate the dependency of this regression-test series on PR #25291.
+
+Once #25291 is integrated, I intend to rebase this series and repeat cross-platform CI validation.
+
+Complete local build logs, source fingerprints and numerical failure diffs have been retained for reproducibility.
+
+--- rajeshgk | comment | 2026-12-18T13:57:15Z | updated: 2026-12-18T13:59:10Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-112009
+Order	PR	           Action
+1	            #25291	   Merge production corrections
+2	            #25251	   Rebase regression tests
+3	            #25251	   Run fresh cross-platform CI
+4	            #25251	   Request final review and integration
+
+--- rajeshgk | comment | 2026-12-19T11:07:45Z | updated: 2026-12-19T11:07:45Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-112985
+Thank you for the review.
+
+The requested dependency correction has been addressed in commit 4cab55d922.
+
+The 10-bit and 12-bit XPSNR stride regression tests now explicitly require SCALE_FILTER to accommodate pixel format conversion on big-endian systems. The 8-bit highds edge regression test remains independent of this dependency.
+
+Controlled A/B regression validation using identical build configurations confirmed the following results.
+- Original implementation — 0/3 tests passed.
+- With the production corrections from #25291 — 3/3 tests passed.
+The regression tests remain dependent on the corresponding production corrections being integrated first.
+
+Complete build and validation logs have been retained for reference.
+
+--- rajeshgk | comment | 2026-12-19T11:17:27Z | updated: 2026-12-19T11:17:27Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25251#issuecomment-112989
+The requested SCALE_FILTER dependency correction has been incorporated into commit 4cab55d922.
+
+All nine Lint and FATE checks are currently reporting “Blocked by required conditions.”
+
+Could a maintainer kindly approve the pending workflow runs, if required?
+
+The previously reported controlled A/B regression validation results remain available. The production dependency on #25291 remains unchanged.
+
+Thank you for your time and review.
+
+
+========== End of report ==========

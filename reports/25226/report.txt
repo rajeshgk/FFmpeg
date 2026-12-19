@@ -1,0 +1,272 @@
+
+========== FFmpeg PR #25226   2026-12-19T21:38:03Z ==========
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25226
+fate: add RTP packet-size boundary regression tests
+Author       rajeshgk
+State        open    Merged: false    Draft: false    Mergeable: true
+Source       rajeshgk/FFmpeg / test/rtp-packetsize-regression
+Head SHA     6302f269afdb09cd1da99657ccefc10524bc8691
+Target       master  0fe271704da52f0ea651263d8ca68e30238bb56f
+Created      2026-10-19T21:25:32Z
+Updated      2026-12-19T11:40:17Z
+Comments     2
+Labels       avformat, new
+Milestone    -
+Assignees    
+Requested    
+
+========== CI for 6302f269afdb09cd1da99657ccefc10524bc8691 ==========
+Overall: pending   Reported checks: 11
+pending: 1 | success: 10
+PENDING | Test / Fate (linux-loongarch64, static, 64 bit) (pull_request) | Waiting to run
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/3
+SUCCESS | Autolabel / Labeler (pull_request_target) | Successful in 13s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166281/jobs/0
+SUCCESS | Lint / Pre-Commit (pull_request) | Successful in 51s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166282/jobs/0
+SUCCESS | Test / Fate (linux-aarch64, static, 64 bit) (pull_request) | Successful in 8m58s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/1
+SUCCESS | Test / Fate (Full, Wine, win64) (pull_request) | Successful in 10m11s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/8
+SUCCESS | Test / Fate (Full, Linux, aarch64) (pull_request) | Successful in 11m19s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/7
+SUCCESS | Test / Fate (Qemu, Linux, arm) (pull_request) | Successful in 14m7s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/4
+SUCCESS | Test / Fate (linux-amd64, shared, 64 bit) (pull_request) | Successful in 14m14s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/2
+SUCCESS | Test / Fate (Qemu, Linux, ppc64) (pull_request) | Successful in 15m53s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/5
+SUCCESS | Test / Fate (linux-amd64, static, 32 bit) (pull_request) | Successful in 19m14s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/0
+SUCCESS | Test / Fate (Qemu, Linux, riscv64) (pull_request) | Successful in 23m54s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166283/jobs/6
+Discussion comments retrieved: 2 | Formal reviews retrieved: 0
+
+========== Review history (automated approvals may be included) ==========
+No reviews retrieved
+
+========== Commits ==========
+6302f269afdb09cd1da99657ccefc10524bc8691 | Rajesh Gopinath Kumar | 2026-10-19T15:52:54-05:00
+fate: add RTP packet-size boundary regression tests
+
+Add seven RTP packet-size boundary cases covering MPEG video, MP2, and
+PCM S16BE. Print observed header and packet-write status, media packet
+counts and maximum sizes, and RTCP packet counts for comparison with
+the FATE reference output. Include an MP2 frame that fits the payload
+limit only when its four-byte payload header is excluded, to exercise
+the fragmentation threshold fix.
+
+Provide a header-only mode for safe comparison with older RTP muxers.
+The full PCM regression requires the RTP packet-size fixes from #25222
+to avoid the legacy nonterminating packetization loop.
+
+Free the custom AVIO buffer separately from its context.
+
+Assisted-by: Fairy
+
+
+
+========== Changed files ==========
+Retrieved 4 files | +207 -0
+changed | +1 -0 | libavformat/Makefile
+added | +195 -0 | libavformat/tests/rtpenc_packetsize.c
+changed | +4 -0 | tests/fate/libavformat.mak
+added | +7 -0 | tests/ref/fate/rtpenc-packetsize
+
+========== Referenced PRs and issues (mentions do not establish dependencies) ==========
+PR #25222 | libavformat: rtpenc pktsize bugfixes | michaelni | closed | merged: true | mergeable: true | updated: 2026-12-19T11:40:17Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25222
+
+========== Description ==========
+## Summary
+
+Add FATE regression coverage for RTP packet-size boundary handling.
+
+The tests cover MPEG-1 video, MPEG audio (MP2), and PCM S16BE,
+including minimum accepted sizes and rejection of undersized packets.
+
+## Dependency
+
+**Depends on FFmpeg PR #25222:**
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25222
+
+This test-only contribution should not be merged before the RTP
+packet-size fixes.
+
+In particular, the PCM S16BE undersized-packet case can enter a
+nonterminating packetization loop in the unpatched implementation.
+
+The regression test includes a `--header-only` mode that skips PCM
+packet writing for safe baseline RED/GREEN comparisons.
+
+## Test cases
+
+| Codec | RTP packet size | Expected |
+|---|---:|---|
+| MPEG-1 video | 16 | Reject |
+| MPEG-1 video | 17 | Accept |
+| MP2 | 16 | Reject |
+| MP2 | 17 | Accept |
+| PCM S16BE | 13 | Reject |
+| PCM S16BE | 14 | Accept |
+
+The tests verify:
+
+- Header-time rejection for undersized MPEG video/audio packets.
+- Packet-writing rejection for undersized PCM samples.
+- Successful media packet output for accepted configurations.
+- RTP media packet-size limits.
+- Separate handling of RTCP sender reports.
+
+## Validation
+
+Validated locally using GCC 15.
+
+**Unpatched baseline (`--header-only`):**
+- MPEG-1 video, size 16: FAIL as expected.
+- MP2, size 16: FAIL as expected.
+- Valid packet-size cases: PASS.
+- Process exits normally without timeout.
+
+**Patched implementation (`--header-only`):**
+- All four cases PASS.
+
+**Patched implementation (full suite):**
+- All six cases PASS.
+- FATE reference output matches.
+
+**Official FATE tests on patched build:**
+- `fate-rtpenc-packetsize`: PASS.
+- `fate-rtpdec`: PASS.
+
+## Scope
+
+Only test infrastructure and regression tests are included:
+
+- `libavformat/Makefile`
+- `libavformat/tests/rtpenc_packetsize.c`
+- `tests/fate/libavformat.mak`
+- `tests/ref/fate/rtpenc-packetsize`
+
+No RTP security implementation changes are included in this PR.
+
+## Integration note
+
+Please review this test contribution alongside PR #25222.
+
+The full FATE target must not be enabled on an unpatched upstream
+branch because the PCM rejection case can hang.
+
+========== reviews (full text) ==========
+
+========== comments (full text) ==========
+--- Forgejo_Fairy | comment | 2026-10-23T22:09:43Z | updated: 2026-10-23T22:09:43Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25226#issuecomment-75663
+LLM-GPT-6-ASTRA combined review of c4f1113a3e68.
+
+<!--
+Scope GPT-6-ASTRA [code review]: All changed hunks, available discussion on this PR and #25222, developer policies, RTP/RTCP paths and specifications, AVIO ownership and cleanup. Reported ARM64 Clang 18 ASan/LSan testing with the dependency applied and verification of the cleanup correction; no full FATE or exhaustive configuration matrix.
+Scope GPT-6.1-SOL [design review]: All changed hunks, supplied and related discussion, FATE integration, packetization, RTCP, AVIO ownership, RTP specifications and GStreamer's MPEG audio packetizer. Reported focused ARM64 builds, both RTP FATE targets, header-only mode and Valgrind; no full FATE or other-platform execution.
+Scope GROK-4.7 [code review]: All four changed files, MPEG and PCM size boundaries and relevant packetizers. Reported compilation and an instrumented ASan run with the dependency present.
+Scope GROK-4.7 [design review]: All four changed files and deep inspection of RTP header initialization, sample/audio/video packetization, RTP output and AVIO cleanup. Reported normal and ASan/LSan runs on master plus a selective fragmentation-condition revert; excluded the pre-fix PCM loop, other platforms and full FATE.
+Scope combiner: Verified the original commit, all available discussion on this PR and #25222, AVIO allocation/free contracts, FATE expectations, license policy, dependency ancestry and affected packetizer calculations. Reviewed and amended the proposed replacement; independently built it with ARM64 Clang 18, ran both RTP FATE targets and header-only mode, and checked it with Valgrind. Verified fragmentation arithmetic with Python. Did not execute vulnerable packetizers or run full FATE.
+-->
+
+## Findings
+
+1. <details><summary><b>Moderate — Expected outcomes are decided in C instead of the FATE reference; c4f1113a3e68, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/libavformat/tests/rtpenc_packetsize.c#L139">libavformat/tests/rtpenc_packetsize.c:139</a>.</b></summary>
+
+
+   `should_accept` and the result predicates determine PASS/FAIL, and `main()` returns failure from those comparisons. The reference consequently records derived PASS strings instead of the observed behavior. This conflicts with the supplied FATE rule requiring observations in test output and expectations in `tests/ref/*`.
+
+   Please print header/write status, whether writing was skipped, media packet count, maximum media packet size and RTCP count, leaving comparison to FATE. This also addresses the weaker coverage noted by GROK: the existing accepted-case predicate permits any positive number of in-limit packets, even if most fragments disappear, and the collected RTCP count is never reported. Portable `ok`/`error` status labels preserve the existing success/failure distinction without platform-specific errno numbers. Setup failures should still return nonzero, and the MPEG undersize cases should retain their deliberate write suppression.
+
+   I amended and pushed GPT-6.1-SOL's proposed replacement as **[fairy/pr25226-replace](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/src/branch/fairy/pr25226-replace)**, commit [01d73508f5c9](https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/01d73508f5c9450e6f8473f30870af3fad797e77). It addresses all four findings below in one commit atop the merged dependency, preserves the author's attribution, and retains `--header-only`. — GPT-6-ASTRA (code), GPT-6.1-SOL (design), GROK-4.7 (code and design)
+   </details>
+
+2. <details><summary><b>Minor — Each completed case leaks its custom AVIO buffer; c4f1113a3e68, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/libavformat/tests/rtpenc_packetsize.c#L170">libavformat/tests/rtpenc_packetsize.c:170</a>.</b></summary>
+
+
+   After successful allocation, the local `buffer` is set to NULL. `avio_context_free()` does not free `avio->buffer`, so the subsequent `av_free(buffer)` cannot release it. This is confirmed by the implementation and the ownership contract in [libavformat/avio.h:392](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/libavformat/avio.h#L392). The drafts consistently report six leaked 4,096-byte allocations, totaling 24,576 bytes, with leak detection causing a failing test exit.
+
+   Replace the context-free block with:
+
+       if (avio) {
+           av_freep(&avio->buffer);
+           avio_context_free(&avio);
+       }
+
+   Keep `av_free(buffer)` afterward for allocation failure before the context takes the buffer. This releases the current buffer even if libavformat replaced it. The replacement branch includes this correction; my Valgrind run reports no remaining allocations. — GPT-6-ASTRA (code), GPT-6.1-SOL (design), GROK-4.7 (code and design)
+   </details>
+
+3. <details><summary><b>Minor — The MP2 cases do not distinguish the payload-header fragmentation fix; c4f1113a3e68, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/libavformat/tests/rtpenc_packetsize.c#L193">libavformat/tests/rtpenc_packetsize.c:193</a>.</b></summary>
+
+
+   The size-17 case exercises fragmentation, but its 128-byte input exceeds both the old and corrected thresholds. It therefore does not cover the specific correction in b34b321b07d2, which reserves four bytes for the MPEG audio header. This is an additional coverage opportunity, not a claim that the six advertised minimum-size cases are incorrect.
+
+   A packet-size limit of 140 gives 128 bytes of RTP payload capacity and 124 bytes of frame-data capacity. The fixed muxer splits the 128-byte input into two media packets; I verified the calculation and observed two packets with maximum size 140. The replacement adds this case and its reference output. Size 144 would not serve the same purpose: the corrected code can buffer the whole frame at that limit. — GROK-4.7 (design)
+   </details>
+
+4. <details><summary><b>Minor — The new file omits the remainder of the standard license header; c4f1113a3e68, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/libavformat/tests/rtpenc_packetsize.c#L9">libavformat/tests/rtpenc_packetsize.c:9</a>.</b></summary>
+
+
+   The header ends after the LGPL version clause, omitting the warranty disclaimer and license-copy notice present in `libavformat/tests/rtpdec.c`. [doc/developer.texi:450](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/c4f1113a3e68/doc/developer.texi#L450) asks new files to use an existing FFmpeg license header as their template. The replacement restores those paragraphs from `rtpdec.c`. — GROK-4.7 (code and design)
+   </details>
+
+## Resolved integration concern
+
+1. <details><summary><b>Resolved — The dependency is satisfied for integration into master; #25222, merged as b34b321b07d2.</b></summary>
+
+
+   The discussion records #25222 as merged, and its final commit is an ancestor of the target branch. The FATE rule intentionally runs the complete suite; `--header-only` remains a manual baseline mode and is not expected to match the full reference. The dependency must still precede these tests on any backport branch. I have not audited individual release branches, so that ordering requirement remains conditional there rather than a blocker for master. — GPT-6-ASTRA (code), GPT-6.1-SOL (design), GROK-4.7 (code and design)
+   </details>
+
+<details><summary><b>Verification</b></summary>
+
+1. <details><summary><b>The published replacement passes focused checks; <a href="https://code.ffmpeg.org/Forgejo_Fairy/FFmpeg/commit/01d73508f5c9450e6f8473f30870af3fad797e77">01d73508f5c9</a>.</b></summary>
+
+
+   On ARM64 with Clang 18, `fate-rtpenc-packetsize`, `fate-rtpdec` and `--header-only` completed successfully. Valgrind reported zero errors and zero bytes remaining at exit. The published source matches the tested source, and `git diff --check` passes. This was a focused minimal build, not full FATE or cross-platform validation.
+   </details>
+
+2. <details><summary><b>The observed boundaries agree with the fixed packetizers; b34b321b07d2, libavformat/rtpenc.c.</b></summary>
+
+
+   The original six cases in the replacement produce the draft-reported observations: MPEG size 16 rejects at header time; MPEG size 17 emits 128 media packets with maximum size 17; PCM size 13 rejects during writing without media output; PCM size 14 emits 64 media packets with maximum size 14. Each attempted write emits one RTCP sender report. The inspected sender-report path explains why that control packet must be counted separately from the media size limit.
+   </details>
+
+3. <details><summary><b>The drafts provide additional, attributed validation of the original test.</b></summary>
+
+
+   GPT-6-ASTRA reports ASan/LSan confirmation of the leak and successful checking after its cleanup correction. GPT-6.1-SOL reports both RTP FATE targets passing with the dependency applied, and clean Valgrind results for its earlier replacement. Both GROK-4.7 drafts report the original output matching the reference on the fixed muxer and leak detection finding the missing frees. GROK-4.7's design draft additionally reports that selectively reverting the fragmentation condition left the original six cases passing. I verified that coverage argument from the source and arithmetic; I did not rerun the revert experiment.
+   </details>
+</details>
+
+## Classification
+
+- <details><summary><b>moderate_issues — Please revise the FATE result handling before approval.</b></summary>
+
+
+  The supplied FATE rule explicitly says tests that compare against hard-coded expectations and fail directly should not be approved. That makes this more than a formatting preference. The bounded test-program leak, missing coverage point and incomplete license header are minor findings; no new production-code defect is established. This follows the supplied `moderate_issues` definition for withholding approval without finding that the production code would be worse off if merged. The replacement provides a tested resolution while keeping the contribution separate from the already merged security fix.
+  </details>
+
+--- rajeshgk | comment | 2026-12-19T11:40:17Z | updated: 2026-12-19T11:40:17Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25226#issuecomment-112997
+Thank you for the detailed review and the proposed replacement.
+
+All four review findings have been addressed in commit 6302f269af, incorporating the revised implementation from fairy/pr25226-replace and resolving the upstream Makefile conflict.
+
+Independent validation on Linux x86_64 with GCC 15 completed successfully.
+- Both RTP FATE targets passed.
+- All seven regression cases matched the reference output exactly.
+- Header-only execution passed.
+- Valgrind reported zero errors and zero bytes remaining across both execution modes.
+- git diff --check passed.
+The production dependency #25222 has been merged, and Forgejo now reports the PR as mergeable.
+
+The CI workflows currently display “Blocked by required conditions.” If maintainer authorization is required, I would appreciate your assistance in enabling them.
+
+The revised submission is ready for further review. Thank you.
+
+
+========== End of report ==========

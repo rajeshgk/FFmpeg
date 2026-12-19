@@ -1,0 +1,169 @@
+From 62eddf11bffd7da7c2db478b9fff0074f08d1e19 Mon Sep 17 00:00:00 2001
+From: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Date: Sun, 18 Oct 2026 00:31:54 -0500
+Subject: [PATCH] avformat/mov: preserve sv3d spherical metadata when reading
+ vexu
+
+A vexu projection can follow sv3d in the same visual sample entry.
+Replacing the spherical mapping in that order discards the pose and
+projection-specific data parsed from sv3d.
+
+Track whether the current entry supplied an sv3d mapping and keep it
+when parsing vexu from that entry. Warn if the projections differ.
+Reset the flag for each entry so an earlier entry cannot suppress the
+explicit projection from a later entry. Let vexu replace a legacy UUID
+mapping so that the explicit projection takes precedence in either
+box order.
+
+Add FATE coverage for the sv3d pose and both UUID/vexu orders.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+Assisted-by: Fairy
+---
+ libavformat/isom.h                            |  1 +
+ libavformat/mov.c                             | 22 ++++++++++++++-----
+ tests/fate/mov.mak                            | 10 +++++++++
+ tests/ref/fate/mov-spherical-uuid-after-vexu  |  9 ++++++++
+ tests/ref/fate/mov-spherical-uuid-before-vexu |  9 ++++++++
+ tests/ref/fate/mov-spherical-vexu-orientation |  9 ++++++++
+ 6 files changed, 55 insertions(+), 5 deletions(-)
+ create mode 100644 tests/ref/fate/mov-spherical-uuid-after-vexu
+ create mode 100644 tests/ref/fate/mov-spherical-uuid-before-vexu
+ create mode 100644 tests/ref/fate/mov-spherical-vexu-orientation
+
+diff --git a/libavformat/isom.h b/libavformat/isom.h
+index 023b07d20b1..a2a70d2a053 100644
+--- a/libavformat/isom.h
++++ b/libavformat/isom.h
+@@ -350,6 +350,7 @@ typedef struct MOVStreamContext {
+     size_t stereo3d_size;
+     AVSphericalMapping *spherical;
+     size_t spherical_size;
++    int spherical_from_sv3d; ///< sv3d projection parsed in the current sample entry.
+     AVMasteringDisplayMetadata *mastering;
+     size_t mastering_size;
+     AVContentLightMetadata *coll;
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index ccc3bfe9456..13f03183ee9 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -3870,6 +3870,7 @@ int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries)
+         sc->format = format;
+         sc->stsd_gama_trc = AVCOL_TRC_UNSPECIFIED;
+         sc->stsd_colr_trc = 0;
++        sc->spherical_from_sv3d = 0;
+ 
+         id = mov_codec_id(st, format);
+ 
+@@ -8132,6 +8133,7 @@ static int mov_read_sv3d(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+     if (!sc->spherical)
+         return AVERROR(ENOMEM);
+ 
++    sc->spherical_from_sv3d = 1;
+     sc->spherical->projection = projection;
+ 
+     sc->spherical->yaw   = yaw;
+@@ -8212,12 +8214,21 @@ static int mov_read_vexu_proj(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+         return AVERROR_INVALIDDATA;
+     }
+ 
+-    av_freep(&sc->spherical);
+-    sc->spherical = av_spherical_alloc(&sc->spherical_size);
+-    if (!sc->spherical)
+-        return AVERROR(ENOMEM);
++    if (sc->spherical && sc->spherical_from_sv3d) {
++        if (sc->spherical->projection != projection) {
++            av_log(c->fc, AV_LOG_WARNING,
++                   "Conflicting spherical projection metadata; "
++                   "preserving existing spherical mapping\n");
++        }
++    } else {
++        av_freep(&sc->spherical);
++        sc->spherical = av_spherical_alloc(&sc->spherical_size);
++        if (!sc->spherical)
++            return AVERROR(ENOMEM);
+ 
+-    sc->spherical->projection = projection;
++        sc->spherical_from_sv3d = 0;
++        sc->spherical->projection = projection;
++    }
+ 
+     return 0;
+ }
+@@ -13801,6 +13812,7 @@ static int mov_read_header(AVFormatContext *s)
+                     return AVERROR(ENOMEM);
+ 
+                 sc->spherical = NULL;
++                sc->spherical_from_sv3d = 0;
+             }
+             if (sc->mastering) {
+                 if (!av_packet_side_data_add(&st->codecpar->coded_side_data, &st->codecpar->nb_coded_side_data,
+diff --git a/tests/fate/mov.mak b/tests/fate/mov.mak
+index e98b4b45a13..dddf1cc4f7d 100644
+--- a/tests/fate/mov.mak
++++ b/tests/fate/mov.mak
+@@ -78,6 +78,16 @@ fate-ffprobe-show-groups-tmcd: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -s
+ FATE_MOV_FASTSTART = fate-mov-faststart-4gb-overflow \
+ 
+ FATE_SAMPLES_FFMPEG += $(FATE_MOV-yes) $(FATE_MOV_REMUX-yes)
++# Preserve sv3d orientation when vexu metadata is also present.
++# Requires MOV demuxing, not H.264 decoding.
++FATE_MOV_FFPROBE-$(CONFIG_MOV_DEMUXER) += fate-mov-spherical-vexu-orientation
++fate-mov-spherical-vexu-orientation: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-vexu-orientation.mp4
++
++FATE_MOV_FFPROBE-$(CONFIG_MOV_DEMUXER) += fate-mov-spherical-uuid-before-vexu \
++                                       fate-mov-spherical-uuid-after-vexu
++fate-mov-spherical-uuid-before-vexu: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-uuid-before-vexu.mp4
++fate-mov-spherical-uuid-after-vexu: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-uuid-after-vexu.mp4
++
+ FATE_SAMPLES_FFPROBE += $(FATE_MOV_FFPROBE-yes)
+ FATE_SAMPLES_FASTSTART += $(FATE_MOV_FASTSTART)
+ 
+diff --git a/tests/ref/fate/mov-spherical-uuid-after-vexu b/tests/ref/fate/mov-spherical-uuid-after-vexu
+new file mode 100644
+index 00000000000..25a3135fbbf
+--- /dev/null
++++ b/tests/ref/fate/mov-spherical-uuid-after-vexu
+@@ -0,0 +1,9 @@
++[STREAM]
++[SIDE_DATA]
++side_data_type=Spherical Mapping
++projection=half equirectangular
++yaw=0
++pitch=0
++roll=0
++[/SIDE_DATA]
++[/STREAM]
+diff --git a/tests/ref/fate/mov-spherical-uuid-before-vexu b/tests/ref/fate/mov-spherical-uuid-before-vexu
+new file mode 100644
+index 00000000000..25a3135fbbf
+--- /dev/null
++++ b/tests/ref/fate/mov-spherical-uuid-before-vexu
+@@ -0,0 +1,9 @@
++[STREAM]
++[SIDE_DATA]
++side_data_type=Spherical Mapping
++projection=half equirectangular
++yaw=0
++pitch=0
++roll=0
++[/SIDE_DATA]
++[/STREAM]
+diff --git a/tests/ref/fate/mov-spherical-vexu-orientation b/tests/ref/fate/mov-spherical-vexu-orientation
+new file mode 100644
+index 00000000000..f12df13b34e
+--- /dev/null
++++ b/tests/ref/fate/mov-spherical-vexu-orientation
+@@ -0,0 +1,9 @@
++[STREAM]
++[SIDE_DATA]
++side_data_type=Spherical Mapping
++projection=equirectangular
++yaw=45
++pitch=30
++roll=15
++[/SIDE_DATA]
++[/STREAM]
+-- 
+2.54.1
+

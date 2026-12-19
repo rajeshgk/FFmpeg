@@ -1,0 +1,373 @@
+
+========== FFmpeg PR #25245   2026-12-19T21:38:03Z ==========
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25245
+swscale/graph: propagate pass execution errors
+Author       rajeshgk
+State        open    Merged: false    Draft: false    Mergeable: true
+Source       rajeshgk/FFmpeg / fix/swscale-pass-error-propagation
+Head SHA     7e7166ef2b83f67b1d063f4beda4ca760cf7814b
+Target       master  0fe271704da52f0ea651263d8ca68e30238bb56f
+Created      2026-10-20T04:00:14Z
+Updated      2026-12-19T12:44:04Z
+Comments     3
+Labels       fix/bug, new, swscale
+Milestone    -
+Assignees    
+Requested    haasn, Lynne
+
+========== CI for 7e7166ef2b83f67b1d063f4beda4ca760cf7814b ==========
+Overall: pending   Reported checks: 12
+pending: 1 | skipped: 1 | success: 10
+PENDING | Test / Fate (linux-loongarch64, static, 64 bit) (pull_request) | Waiting to run
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/3
+SKIPPED | Backport / PR (pull_request_target) | Has been skipped
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166417/jobs/0
+SUCCESS | Autolabel / Labeler (pull_request_target) | Successful in 9s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166418/jobs/0
+SUCCESS | Lint / Pre-Commit (pull_request) | Successful in 47s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166407/jobs/0
+SUCCESS | Test / Fate (linux-aarch64, static, 64 bit) (pull_request) | Successful in 8m48s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/1
+SUCCESS | Test / Fate (linux-amd64, static, 32 bit) (pull_request) | Successful in 10m25s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/0
+SUCCESS | Test / Fate (linux-amd64, shared, 64 bit) (pull_request) | Successful in 10m52s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/2
+SUCCESS | Test / Fate (Full, Linux, aarch64) (pull_request) | Successful in 11m52s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/7
+SUCCESS | Test / Fate (Qemu, Linux, mips64) (pull_request) | Successful in 13m45s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/4
+SUCCESS | Test / Fate (Qemu, Linux, ppc64) (pull_request) | Successful in 16m4s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/5
+SUCCESS | Test / Fate (Full, Wine, win64) (pull_request) | Successful in 23m53s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/8
+SUCCESS | Test / Fate (Qemu, Linux, riscv64) (pull_request) | Successful in 26m1s
+https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/166408/jobs/6
+Discussion comments retrieved: 3 | Formal reviews retrieved: 2
+
+========== Review history (automated approvals may be included) ==========
+2026-10-20T04:00:16Z | haasn | REQUEST_REVIEW | commit  | dismissed: false
+2026-10-20T04:00:16Z | Lynne | REQUEST_REVIEW | commit  | dismissed: false
+
+========== Commits ==========
+7e7166ef2b83f67b1d063f4beda4ca760cf7814b | Rajesh Gopinath Kumar | 2026-10-19T22:50:56-05:00
+swscale/graph: propagate pass execution errors
+
+Return callback failures from direct and slice-threaded execution
+and stop running subsequent passes after an error. Preserve negative
+legacy conversion results and Vulkan cleanup. Log failed Vulkan
+frame dependencies.
+
+Exercise direct and threaded graph execution with separate FATE
+references. Cover later-slice failure and recovery using the production
+worker, keeping direct tests available without threads.
+
+Signed-off-by: Rajesh Gopinath Kumar <10174122+rajeshgk@users.noreply.github.com>
+
+
+
+========== Changed files ==========
+Retrieved 9 files | +253 -28
+changed | +2 -1 | libswscale/Makefile
+changed | +42 -17 | libswscale/graph.c
+changed | +3 -1 | libswscale/graph.h
+changed | +4 -2 | libswscale/ops_dispatch.c
+added | +171 -0 | libswscale/tests/graph_error.c
+changed | +9 -7 | libswscale/vulkan/ops.c
+changed | +8 -0 | tests/fate/libswscale.mak
+added | +7 -0 | tests/ref/fate/sws-graph-error
+added | +7 -0 | tests/ref/fate/sws-graph-error-threaded
+
+========== Referenced PRs and issues (mentions do not establish dependencies) ==========
+No references found
+
+========== Description ==========
+## Summary
+
+Propagate negative errors returned by libswscale graph pass
+callbacks instead of silently discarding execution failures.
+
+Revised implementation: `7e7166ef2b`
+
+## Production changes
+
+- Change SwsPassFunc from void to int.
+- Propagate negative callback results through direct and
+  slice-threaded graph execution.
+- Prevent subsequent passes from executing following an error.
+- Preserve negative errors from legacy scaled and unscaled
+  conversion callbacks.
+- Propagate Vulkan execution errors while preserving existing
+  command-discard and submission cleanup semantics.
+- Restore diagnostic logging for Vulkan frame dependency
+  failures.
+
+## Regression coverage
+
+Two independent FATE targets are provided.
+
+| FATE target | Coverage |
+|---|---|
+| fate-sws-graph-error | Direct execution, callback failures, setup failures, downstream suppression and boundary conditions |
+| fate-sws-graph-error-threaded | Production worker execution, slice failures, downstream suppression, recovery and odd-height handling |
+
+The threaded target is conditionally registered using
+HAVE_THREADS. Direct regression coverage remains available
+in threadless configurations.
+
+Both targets use deterministic reference files under
+tests/ref/fate/.
+
+## Review corrections
+
+The revised implementation addresses all six findings from
+the previous automated review of commit `43774d707962`.
+
+1. Corrected threadless build compatibility.
+2. Replaced embedded expected outcomes with FATE references.
+3. Replaced the duplicated test worker with the production
+   graph worker initialized through ff_sws_graph_init().
+4. Restored Vulkan frame dependency failure diagnostics.
+5. Completed the standard FFmpeg LGPL license header.
+6. Added the Signed-off-by trailer.
+
+## Local validation
+
+| Validation | Result |
+|---|---|
+| Thread-enabled build | PASS |
+| Thread-disabled build | PASS |
+| Direct FATE regression | PASS |
+| Threaded FATE regression | PASS |
+| Repeated threaded execution | PASS |
+| ASAN/UBSAN-enabled regression execution | PASS |
+| Vulkan-enabled compilation | PASS |
+| Vulkan ops object compilation | PASS |
+| Production-worker mutation detection | PASS |
+| Production-worker restoration | PASS |
+| Git whitespace validation | PASS |
+| Upstream merge compatibility | PASS |
+
+## Mutation testing
+
+A controlled mutation temporarily restored the original
+production-worker behavior of discarding the callback error.
+
+The revised regression test detected the defect, including
+incorrect downstream-pass execution following a later-slice
+failure.
+
+After restoring the corrected worker, both FATE targets
+passed again.
+
+This confirms that the revised regression coverage exercises
+the production error-propagation path.
+
+## Scope
+
+- Nine files changed.
+- 253 insertions and 28 deletions.
+- One signed-off commit.
+- No external FATE samples required for the new tests.
+
+## Limitations
+
+Injected Vulkan runtime failure paths have not been tested.
+
+Fresh cross-platform CI validation is requested for the
+revised commit.
+
+========== reviews (full text) ==========
+--- haasn | REQUEST_REVIEW | 2026-10-20T04:00:16Z | updated: 2026-10-20T04:00:16Z
+
+
+
+--- Lynne | REQUEST_REVIEW | 2026-10-20T04:00:16Z | updated: 2026-10-20T04:00:16Z
+
+
+
+
+========== comments (full text) ==========
+--- rajeshgk | comment | 2026-10-21T00:00:29Z | updated: 2026-10-21T00:00:29Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25245#issuecomment-73868
+### Rebase and validation update
+
+Rebased this PR onto the current upstream master and resolved the
+conflict in `libswscale/vulkan/ops.c`, preserving upstream Vulkan
+error handling while propagating errors through the graph interface.
+
+The updated commit is `43774d707962`.
+
+Local validation completed:
+
+- FFmpeg compilation succeeded.
+- 21 libswscale FATE tests passed, including the new
+  `fate-sws-graph-error` regression test.
+- Both SPIR-V regression tests passed when selecting the NVIDIA
+  Vulkan ICD explicitly.
+- `git diff --check` passed.
+- Forgejo reports the PR as mergeable.
+
+The broader local FATE run stopped when it encountered a test
+requiring external FATE samples, which were not configured locally.
+
+The Forgejo lint and FATE CI jobs currently report
+"Blocked by required conditions" rather than test failures.
+
+Could a maintainer please review the updated patch and advise
+whether any approval or repository-side action is needed to
+enable the CI jobs?
+
+Thank you.
+
+--- Forgejo_Fairy | comment | 2026-10-25T01:41:37Z | updated: 2026-10-25T01:41:37Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25245#issuecomment-76123
+LLM-GPT-6-ASTRA combined review of 43774d707962.
+
+<!--
+Scope GPT-6-ASTRA [code review]: Reviewed all seven changed files and every hunk; traced callback registration, graph execution, slicethread error/reset handling, legacy returns, sws_scale_frame, and Vulkan cleanup helpers. Read discussion and developer guidance. Reported normal/no-thread builds, targeted and minimal-config libswscale FATE, and a worker mutation check; no Vulkan runtime testing.
+Scope GPT-6.1-SOL [design review]: Reviewed every changed hunk against the parent, graph initialization and dispatch, legacy returns, the public caller, and Vulkan cleanup. Read discussion. Reported AArch64 builds, targeted FATE, worker mutation and production-worker harness tests, and interleaved parent/head benchmarks; no Vulkan runtime or Windows/macOS/BSD testing.
+Scope GLM-5.3 [code review]: Reviewed all seven files and all in-tree pass implementations. Reported arm64/x86-64 builds and tests, Valgrind, disabled-unstable and threadless configurations, Vulkan compilation, a libswscale FATE subset, and both SPIR-V runtime tests on an RTX 5090.
+Scope GROK-4.7 [code review]: Reviewed the complete commit, callback implementations, direct/threaded dispatch, slicethread behavior, legacy success codes, Vulkan submission cleanup, and test integration. Reported a minimal static build and all 13 test cases passing; no full FATE or Vulkan runtime testing.
+Scope GROK-4.7 [design review]: Reviewed the complete commit's graph execution, legacy/ops/Vulkan callbacks, slicethread aggregation, and regression test. Vulkan review used helper implementations; no FATE rebuild.
+Scope combiner: Verified claims at the PR head and against its parent; inspected callback contracts, slicethread behavior, Vulkan helpers, caller propagation, test registration, commit metadata, and developer checklist. Read all supplied discussion and live comments/review records, and checked live CI statuses. Built and ran the test on AArch64 with and without threading, reproduced the worker coverage gap, and tested the ENOSYS guard. Restored temporary modifications. No independent Vulkan runtime or performance testing.
+-->
+
+### Replies
+
+1. <details><summary><b>Reply — CI has completed successfully, addressing <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25245#issuecomment-73868">rajeshgk’s validation update</a>.</b></summary>
+
+   For this head, [Lint](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/103491) and all nine [FATE jobs](https://code.ffmpeg.org/FFmpeg/FFmpeg/actions/runs/103492) report success, with completion timestamps on October 21 after your comment. There is therefore no outstanding action needed to start those runs. The initial blocking condition remains unverified; the workflow files do not establish that review approval or labels caused it. The new graph test uses synthetic callbacks and needs no external sample or samples-request mail. GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3; GROK-4.7 (code/design).
+   </details>
+
+### Findings
+
+1. <details><summary><b>Moderate — The new FATE target fails in supported threadless configurations — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/tests/graph_error.c#L221">libswscale/tests/graph_error.c:221</a>.</b></summary>
+
+   With `--disable-pthreads --disable-w32threads --disable-os2threads`, `avpriv_slicethread_create2()` returns `AVERROR(ENOSYS)`. The seven direct cases pass, but all six threaded cases fail with `thread creation -38`; I reproduced this. Production graph initialization already handles this condition by using one thread.
+
+   For the current harness, inserting `if (ret == AVERROR(ENOSYS)) return 0;` immediately before the existing negative-result check fixes the failure; I verified that change. When implementing reference output, separate the direct and threaded cases into targets and gate the latter with `HAVE_THREADS`, keeping direct coverage on threadless builds. Merely printing a configuration-dependent `SKIP` line would not work with one unconditional reference file. GPT-6-ASTRA; GPT-6.1-SOL; GLM-5.3; GROK-4.7 (code/design).
+   </details>
+
+2. <details><summary><b>Moderate — Expected outcomes are embedded in the executable instead of FATE references — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/tests/graph_error.c#L111">libswscale/tests/graph_error.c:111</a> and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/tests/fate/libswscale.mak#L8">tests/fate/libswscale.mak:8</a>.</b></summary>
+
+   Both helpers compare return values and counters against expectations in C and fail directly; `CMP = null` leaves FATE checking only the exit status. This conflicts with the supplied requirement that expected results belong in `tests/ref/*`, with actual observations printed by the test.
+
+   Please print deterministic observations and compare them against reference files under `tests/ref/fate/`, removing `CMP = null`. Useful observations include symbolic error status, direct/setup/downstream calls, successful slice counts, final slice height, and recovery results. Represent errno-based errors symbolically for portability, and omit scheduling-dependent counts of slices that ran alongside a failure. Unexpected harness initialization failures can still return a nonzero exit status. GPT-6-ASTRA; GPT-6.1-SOL; GROK-4.7 (code/design).
+   </details>
+
+3. <details><summary><b>Moderate — Threaded coverage bypasses the production worker fixed by this commit — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/tests/graph_error.c#L158">libswscale/tests/graph_error.c:158</a> and :222.</b></summary>
+
+   The test installs its own `threaded_worker()`, duplicating the forwarding logic instead of exercising `sws_graph_worker()`. I temporarily restored the production worker’s old behavior of discarding the callback result and returning zero: the new FATE target still passed.
+
+   Please initialize a real graph through `ff_sws_graph_init()` with threading enabled, then replace the generated copy pass’s callback/private state with the test callback. This retains the production worker and removes its duplicate. GPT-6.1-SOL reports validating that approach for failure propagation, downstream suppression, and recovery. Adding a failure on a later slice would also improve coverage: all current injected threaded failures use `fail_y == 0`. GPT-6-ASTRA; GPT-6.1-SOL; GROK-4.7 (design).
+   </details>
+
+4. <details><summary><b>Minor — Removing the Vulkan summary log loses backend context for dependency-allocation failures — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/vulkan/ops.c#L177">libswscale/vulkan/ops.c:177</a>.</b></summary>
+
+   The broad claim that Vulkan failures now have no diagnostic is too strong: start, image-view creation, and submission failures already log in their helpers. However, `ff_vk_exec_add_dep_frame()` can return `AVERROR(ENOMEM)` without logging, and neither the graph nor `sws_scale_frame()` adds context when forwarding it. That path loses the previous Vulkan-specific diagnostic.
+
+   Consider retaining `av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan pass failed: %s\n", av_err2str(err));` before `return err`. This preserves the previous context and cleanup behavior, though it also preserves duplicate messages for failures already logged by helpers. This is non-blocking. GLM-5.3; GROK-4.7 (design).
+   </details>
+
+5. <details><summary><b>Minor — The new file omits part of the standard license header — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/tests/graph_error.c#L1">libswscale/tests/graph_error.c:1</a>.</b></summary>
+
+   The header stops after the permission paragraph. Please copy the remaining warranty and license-copy paragraphs from `libswscale/tests/unscaled_threaded.c`, following the existing-file template requested by the [patch submission checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d7079627b0598a57e46206e26bec1bed915/doc/developer.texi#L950). GROK-4.7 (code/design).
+   </details>
+
+6. <details><summary><b>Minor — The commit lacks the checklist’s sign-off trailer — 43774d707962, commit message.</b></summary>
+
+   Please add your sign-off with `git commit --amend --no-edit -s`, provided you can make the certification described by the [patch submission checklist](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d7079627b0598a57e46206e26bec1bed915/doc/developer.texi#L874). GROK-4.7 (code).
+   </details>
+
+<details><summary><b>Dropped claims</b></summary>
+
+1. <details><summary><b>A positive callback result requires a worker clamp — 43774d707962, <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/graph.c#L895">libswscale/graph.c:895</a>.</b></summary>
+
+   Slicethread does stop scheduling callbacks after a nonzero result, but `SwsPassFunc` explicitly requires zero on success or a negative error (`libswscale/graph.h:46`). Every current implementation follows that contract; the legacy wrappers normalize positive line counts to zero. The older `ff_sws_slice_worker()` needs its clamp because its underlying function has a different success convention. The proposed failure therefore requires a callback that violates the new contract, rather than a reachable defect in this PR. No clamp, positive-success contract extension, or positive-return regression case is needed. GROK-4.7 (code/design).
+   </details>
+
+2. <details><summary><b>The commit message incorrectly claims to add Vulkan cleanup — 43774d707962, commit message and <a href="https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d707962/libswscale/vulkan/ops.c#L174">libswscale/vulkan/ops.c:174</a>.</b></summary>
+
+   The parent already contains the discard call and submission-error split. The message describes the resulting handling without explicitly claiming those cleanup operations are newly introduced, and the author’s discussion says they were preserved. Calling this “propagate errors while preserving existing cleanup” would be clearer, but the current wording is not a substantive mismatch. GROK-4.7 (code).
+   </details>
+</details>
+
+<details><summary><b>Verification</b></summary>
+
+The production change forwards negative direct and threaded callback results and stops subsequent passes. The slicethread implementation records the first observed nonzero error, skips further callbacks once it observes that error, waits for workers, and resets its error state on the next execution. All in-tree pass implementations follow the new return contract. In particular, `ff_swscale()` returns `dstY - lastDstY`, rather than simply `dstY`; the wrapper correctly normalizes nonnegative results. Vulkan’s existing discard/submission split matches the helper contract, including submission failures cleaning up themselves.
+
+My AArch64 minimal build passed `fate-sws-graph-error`. The threadless build reproduced the six failures above; the temporary `ENOSYS` guard passed. The production-worker mutation also passed the test, confirming the coverage gap. Temporary edits were restored, and the commit passed `git diff --check`.
+
+Additional results are **reported by the draft reviewers**, rather than independently repeated here: GPT-6-ASTRA reports the enabled minimal-config libswscale FATE suite passing; GPT-6.1-SOL reports targeted FATE and its production-worker harness passing, with mixed benchmark differences that do not establish a slowdown; GLM-5.3 reports arm64/x86-64 tests, Valgrind, a libswscale FATE subset, Vulkan compilation, and both SPIR-V runtime tests passing on an RTX 5090; GROK-4.7’s code review reports a minimal static build and all 13 cases passing. The reported GPU tests cover successful execution, not injected Vulkan failure paths.
+</details>
+
+### Classification
+
+- <details><summary><b>moderate_issues — The error-propagation fix improves the library, but the regression test needs revision before approval.</b></summary>
+
+  The blocking points are test portability, reference-output policy, and coverage of the production worker. This follows the supplied rules that FATE tests must be portable and tests that fail against hard-coded expected values should not be approved, together with the [development policy on regression-test failures](https://code.ffmpeg.org/FFmpeg/FFmpeg/src/commit/43774d7079627b0598a57e46206e26bec1bed915/doc/developer.texi#L453). The verified production behavior supports the moderate classification: the library benefits from the fix, while the test issues prevent approval in its current form. The diagnostic and submission-checklist points are minor.
+  </details>
+
+--- rajeshgk | comment | 2026-12-19T12:44:04Z | updated: 2026-12-19T12:44:04Z
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/25245#issuecomment-113092
+Thank you for the detailed and constructive review.
+
+All six findings have been addressed in the revised
+commit `7e7166ef2b`.
+
+1. Threadless compatibility
+
+   Direct and threaded regression tests are now separate.
+   The threaded target is conditionally registered through
+   HAVE_THREADS.
+
+2. FATE reference compliance
+
+   Embedded expected outcomes have been replaced with
+   deterministic FATE reference files. Scheduling-dependent
+   observations are excluded from threaded failure results.
+
+3. Production worker coverage
+
+   The test now initializes a real graph through
+   ff_sws_graph_init() and exercises the production
+   sws_graph_worker().
+
+   Additional coverage includes later-slice failure,
+   downstream-pass suppression and recovery.
+
+   A controlled mutation restoring the original defective
+   worker behavior caused the regression test to fail as
+   intended. Both targets passed after restoration.
+
+4. Vulkan diagnostics
+
+   Diagnostic logging has been restored for frame dependency
+   failures while preserving existing cleanup semantics.
+
+5. License header
+
+   The standard FFmpeg LGPL header has been completed.
+
+6. Commit metadata
+
+   The Signed-off-by trailer has been added.
+
+Local validation completed successfully across threaded,
+threadless, sanitizer-enabled and Vulkan-enabled builds.
+Repeated threaded execution and mutation testing also passed.
+
+Injected Vulkan runtime failure paths remain untested.
+
+The revision has been published, and Forgejo reports the
+PR as mergeable.
+
+I would appreciate a fresh review of the revised
+implementation.
+
+Thank you for your time and guidance.
+
+Rajesh Gopinath Kumar
+
+
+========== End of report ==========
