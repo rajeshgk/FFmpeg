@@ -78,6 +78,16 @@ fate-ffprobe-show-groups-tmcd: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -s
 FATE_MOV_FASTSTART = fate-mov-faststart-4gb-overflow \
 
 FATE_SAMPLES_FFMPEG += $(FATE_MOV-yes) $(FATE_MOV_REMUX-yes)
+# Preserve sv3d orientation when vexu metadata is also present.
+# Requires MOV demuxing, not H.264 decoding.
+FATE_MOV_FFPROBE-$(CONFIG_MOV_DEMUXER) += fate-mov-spherical-vexu-orientation
+fate-mov-spherical-vexu-orientation: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-vexu-orientation.mp4
+
+FATE_MOV_FFPROBE-$(CONFIG_MOV_DEMUXER) += fate-mov-spherical-uuid-before-vexu \
+                                       fate-mov-spherical-uuid-after-vexu
+fate-mov-spherical-uuid-before-vexu: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-uuid-before-vexu.mp4
+fate-mov-spherical-uuid-after-vexu: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_side_data_list -select_streams v -v 0 $(TARGET_SAMPLES)/mov/spherical-uuid-after-vexu.mp4
+
 FATE_SAMPLES_FFPROBE += $(FATE_MOV_FFPROBE-yes)
 FATE_SAMPLES_FASTSTART += $(FATE_MOV_FASTSTART)
 

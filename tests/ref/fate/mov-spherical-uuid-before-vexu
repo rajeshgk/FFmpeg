@@ -1,0 +1,9 @@
+[STREAM]
+[SIDE_DATA]
+side_data_type=Spherical Mapping
+projection=half equirectangular
+yaw=0
+pitch=0
+roll=0
+[/SIDE_DATA]
+[/STREAM]

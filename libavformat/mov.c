@@ -3870,6 +3870,7 @@ int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries)
         sc->format = format;
         sc->stsd_gama_trc = AVCOL_TRC_UNSPECIFIED;
         sc->stsd_colr_trc = 0;
+        sc->spherical_from_sv3d = 0;
 
         id = mov_codec_id(st, format);
 
@@ -8132,6 +8133,7 @@ static int mov_read_sv3d(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (!sc->spherical)
         return AVERROR(ENOMEM);
 
+    sc->spherical_from_sv3d = 1;
     sc->spherical->projection = projection;
 
     sc->spherical->yaw   = yaw;
@@ -8212,12 +8214,21 @@ static int mov_read_vexu_proj(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR_INVALIDDATA;
     }
 
-    av_freep(&sc->spherical);
-    sc->spherical = av_spherical_alloc(&sc->spherical_size);
-    if (!sc->spherical)
-        return AVERROR(ENOMEM);
+    if (sc->spherical && sc->spherical_from_sv3d) {
+        if (sc->spherical->projection != projection) {
+            av_log(c->fc, AV_LOG_WARNING,
+                   "Conflicting spherical projection metadata; "
+                   "preserving existing spherical mapping\n");
+        }
+    } else {
+        av_freep(&sc->spherical);
+        sc->spherical = av_spherical_alloc(&sc->spherical_size);
+        if (!sc->spherical)
+            return AVERROR(ENOMEM);
 
-    sc->spherical->projection = projection;
+        sc->spherical_from_sv3d = 0;
+        sc->spherical->projection = projection;
+    }
 
     return 0;
 }
@@ -13801,6 +13812,7 @@ static int mov_read_header(AVFormatContext *s)
                     return AVERROR(ENOMEM);
 
                 sc->spherical = NULL;
+                sc->spherical_from_sv3d = 0;
             }
             if (sc->mastering) {
                 if (!av_packet_side_data_add(&st->codecpar->coded_side_data, &st->codecpar->nb_coded_side_data,

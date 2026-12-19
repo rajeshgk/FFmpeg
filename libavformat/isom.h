@@ -350,6 +350,7 @@ typedef struct MOVStreamContext {
     size_t stereo3d_size;
     AVSphericalMapping *spherical;
     size_t spherical_size;
+    int spherical_from_sv3d; ///< sv3d projection parsed in the current sample entry.
     AVMasteringDisplayMetadata *mastering;
     size_t mastering_size;
     AVContentLightMetadata *coll;
