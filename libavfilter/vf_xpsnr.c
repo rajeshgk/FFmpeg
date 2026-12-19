@@ -267,7 +267,7 @@ static inline double get_avg_xpsnr (const double sqrt_wsse_val,  const double su
 }
 
 static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
-                    int16_t *org_m2, int16_t **rec, uint64_t *const wsse64)
+                    int16_t *org_m2, int16_t **rec, const int *stride_rec, uint64_t *const wsse64)
 {
     XPSNRContext *const  s = ctx->priv;
     const uint32_t       w = s->plane_width [0]; /* luma image width in pixels */
@@ -298,7 +298,7 @@ static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
         const int16_t *p_org = org[0];
         const uint32_t s_org = stride_org[0] / s->bpp;
         const int16_t *p_rec = rec[0];
-        const uint32_t s_rec = s->plane_width[0];
+        const uint32_t s_rec = s->bpp == 1 ? s->plane_width[0] : stride_rec[0] / s->bpp;
         double     wsse_luma = 0.0;
 
         for (y = 0; y < h; y += b) { /* calculate block SSE and perceptual weights */
@@ -349,7 +349,7 @@ static int get_wsse(AVFilterContext *ctx, int16_t **org, int16_t *org_m1,
         const int16_t *p_org = org[c];
         const uint32_t s_org = stride_org[c] / s->bpp;
         const int16_t *p_rec = rec[c];
-        const uint32_t s_rec = s->plane_width[c];
+        const uint32_t s_rec = s->bpp == 1 ? s->plane_width[c] : stride_rec[c] / s->bpp;
         const uint32_t w_pln = s->plane_width[c];
         const uint32_t h_pln = s->plane_height[c];
 
@@ -461,7 +461,8 @@ static int do_xpsnr(FFFrameSync *fs)
     }
 
     /* extended perceptually weighted peak signal-to-noise ratio (XPSNR) value */
-    ret_value = get_wsse(ctx, porg, s->buf_org_m1, s->buf_org_m2, prec, wsse64);
+    ret_value = get_wsse(ctx, porg, s->buf_org_m1, s->buf_org_m2,
+                         prec, ref->linesize, wsse64);
     if ( ret_value < 0 )
         return ret_value; /* an error here means something went wrong earlier! */
 
