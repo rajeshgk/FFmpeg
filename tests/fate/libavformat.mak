@@ -102,6 +102,10 @@ FATE_LIBAVFORMAT-$(CONFIG_FFRTMPCRYPT_PROTOCOL) += fate-rtmpdh
 fate-rtmpdh: libavformat/tests/rtmpdh$(EXESUF)
 fate-rtmpdh: CMD = run libavformat/tests/rtmpdh$(EXESUF)
 
+FATE_LIBAVFORMAT-$(CONFIG_RTP_MUXER) += fate-rtpenc-packetsize
+fate-rtpenc-packetsize: libavformat/tests/rtpenc_packetsize$(EXESUF)
+fate-rtpenc-packetsize: CMD = run libavformat/tests/rtpenc_packetsize$(EXESUF)
+
 FATE_LIBAVFORMAT-$(CONFIG_RTPDEC) += fate-rtpdec
 fate-rtpdec: libavformat/tests/rtpdec$(EXESUF)
 fate-rtpdec: CMD = run libavformat/tests/rtpdec$(EXESUF)

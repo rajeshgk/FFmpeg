@@ -1,0 +1,7 @@
+mpeg1video   size=16  header=error write=skipped packets=0 max_size=0 rtcp=0
+mpeg1video   size=17  header=ok write=ok packets=128 max_size=17 rtcp=1
+mp2          size=16  header=error write=skipped packets=0 max_size=0 rtcp=0
+mp2          size=17  header=ok write=ok packets=128 max_size=17 rtcp=1
+mp2          size=140 header=ok write=ok packets=2 max_size=140 rtcp=1
+pcm_s16be    size=13  header=ok write=error packets=0 max_size=0 rtcp=1
+pcm_s16be    size=14  header=ok write=ok packets=64 max_size=14 rtcp=1
