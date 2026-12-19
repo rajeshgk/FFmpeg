@@ -194,7 +194,10 @@ static inline double calc_squared_error_and_weight (XPSNRContext const *s,
         if (w_act > 12)
             sa_act = s->dsp.highds_func(x_act, y_act, w_act, h_act, o_m0, o);
         else
-            highds(x_act, y_act, w_act, h_act, o_m0, o);
+            sa_act = highds(x_act, y_act,
+                            FFMIN(w_act, s->plane_width[0] - (int)offset_x - 3),
+                            FFMIN(h_act, s->plane_height[0] - (int)offset_y - 3),
+                            o_m0, o);
     } else { /* <=HD highpass without downsampling */
         for (int y = y_act; y < h_act; y++) {
             for (int x = x_act; x < w_act; x++) {
