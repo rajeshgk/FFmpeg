@@ -49,7 +49,8 @@ SHLIBOBJS                    += log2_tab.o half2float.o
 # Windows resource file
 SHLIBOBJS-$(HAVE_GNU_WINDRES) += swscaleres.o
 
-TESTPROGS = colorspace                                                  \
+TESTPROGS = graph_error                                                  \
+            colorspace                                                  \
             floatimg_cmp                                                \
             pixdesc_query                                               \
             swscale                                                     \

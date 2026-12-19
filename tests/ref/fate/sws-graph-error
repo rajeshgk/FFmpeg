@@ -1,0 +1,7 @@
+single-success OK setup=1 failures=0 downstream=0 calls=1 last_h=8
+single-einval EINVAL setup=1 failures=1 downstream=0 calls=1 last_h=8
+single-enomem ENOMEM setup=1 failures=1 downstream=0 calls=1 last_h=8
+setup-error EINVAL setup=1 failures=0 downstream=0 calls=0 last_h=0
+first-error EINVAL setup=1 failures=1 downstream=0 calls=1 last_h=8
+two-pass OK setup=1 failures=0 downstream=1 calls=1 last_h=8
+single-line OK setup=1 failures=0 downstream=0 calls=1 last_h=1

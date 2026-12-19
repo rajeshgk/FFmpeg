@@ -1,0 +1,7 @@
+success OK setup=1 failures=0 downstream=0 calls=4 last_h=2
+einval EINVAL setup=1 failures=1 downstream=0
+enomem ENOMEM setup=1 failures=1 downstream=0
+first-error EINVAL setup=1 failures=1 downstream=0
+later-error EINVAL setup=1 failures=1 downstream=0
+recovery OK setup=1 failures=0 downstream=1 calls=4 last_h=2
+odd-height OK setup=1 failures=0 downstream=0 calls=4 last_h=1

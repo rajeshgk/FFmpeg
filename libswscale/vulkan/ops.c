@@ -92,7 +92,7 @@ typedef struct VulkanPriv {
     int interlaced;
 } VulkanPriv;
 
-static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
+static int spirv_process(const SwsFrame *dst, const SwsFrame *src,
                           int y, int h, const SwsPass *pass)
 {
     VulkanPriv *p = (VulkanPriv *) pass->priv;
@@ -107,13 +107,17 @@ static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
     err = ff_vk_exec_add_dep_frame(&p->s->vkctx, ec, src_f,
                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    if (err < 0)
+    if (err < 0) {
+        av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan frame dependency failed: %s\n", av_err2str(err));
         goto fail;
+    }
     err = ff_vk_exec_add_dep_frame(&p->s->vkctx, ec, dst_f,
                                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    if (err < 0)
+    if (err < 0) {
+        av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan frame dependency failed: %s\n", av_err2str(err));
         goto fail;
+    }
 
     VkImageView src_views[AV_NUM_DATA_POINTERS];
     VkImageView dst_views[AV_NUM_DATA_POINTERS];
@@ -169,14 +173,12 @@ static void spirv_process(const SwsFrame *dst, const SwsFrame *src,
     if (err < 0)
         goto error;
     ff_vk_exec_wait(&p->s->vkctx, ec);
-    return;
+    return 0;
 
 fail:
     ff_vk_exec_discard(&p->s->vkctx, ec);
 error:
-    /* SwsPassFunc has no way to return errors */
-    av_log(&p->s->vkctx, AV_LOG_ERROR, "Vulkan pass failed: %s\n",
-           av_err2str(err));
+    return err;
 }
 
 static void free_fn(void *priv)

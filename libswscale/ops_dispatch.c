@@ -366,7 +366,7 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
     return 0;
 }
 
-static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
+static int op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
                         const int h, const SwsPass *pass)
 {
     const SwsOpPass *p = pass->priv;
@@ -401,7 +401,7 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
     if (!memcpy_in && !memcpy_out) {
         /* Fast path (fully aligned/padded inputs and outputs) */
         comp->func(&exec, comp->priv, 0, y, num_blocks, y + h);
-        return;
+        return 0;
     }
 
     /* Non-aligned case (slow path); process main blocks as normal, and
@@ -466,6 +466,8 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
         copy_lines(exec.out[i], exec.out_stride[i],
                    tail.out[i], tail.out_stride[i], lines, p->tail_size_out);
     }
+
+    return 0;
 }
 
 /* Updates the plane copy (no-op) map for this operation list */

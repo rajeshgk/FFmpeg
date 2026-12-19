@@ -42,8 +42,10 @@ typedef struct SwsGraph SwsGraph;
 /**
  * Output `h` lines of filtered data. `out` and `in` point to the
  * start of the image buffer for this pass.
+ *
+ * Return 0 on success or a negative AVERROR code on failure.
  */
-typedef void (*SwsPassFunc)(const SwsFrame *out, const SwsFrame *in,
+typedef int (*SwsPassFunc)(const SwsFrame *out, const SwsFrame *in,
                             int y, int h, const SwsPass *pass);
 
 /**

@@ -2,6 +2,14 @@ FATE_LIBSWSCALE += fate-sws-unscaled-threaded
 fate-sws-unscaled-threaded: libswscale/tests/unscaled_threaded$(EXESUF)
 fate-sws-unscaled-threaded: CMD = run libswscale/tests/unscaled_threaded$(EXESUF)
 
+FATE_LIBSWSCALE += fate-sws-graph-error
+fate-sws-graph-error: libswscale/tests/graph_error$(EXESUF)
+fate-sws-graph-error: CMD = run libswscale/tests/graph_error$(EXESUF)
+
+FATE_LIBSWSCALE-$(HAVE_THREADS) += fate-sws-graph-error-threaded
+fate-sws-graph-error-threaded: libswscale/tests/graph_error$(EXESUF)
+fate-sws-graph-error-threaded: CMD = run libswscale/tests/graph_error$(EXESUF) threaded
+
 FATE_LIBSWSCALE += fate-sws-pixdesc-query
 fate-sws-pixdesc-query: libswscale/tests/pixdesc_query$(EXESUF)
 fate-sws-pixdesc-query: CMD = run libswscale/tests/pixdesc_query$(EXESUF)

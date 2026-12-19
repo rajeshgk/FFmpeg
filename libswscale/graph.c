@@ -279,7 +279,7 @@ static void frame_shift(const SwsFrame *f, const int y, uint8_t *data[4])
     }
 }
 
-static void run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
+static int run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
                      const SwsPass *pass)
 {
     uint8_t *in_data[4], *out_data[4];
@@ -309,9 +309,11 @@ static void run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
             }
         }
     }
+
+    return 0;
 }
 
-static void run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
+static int run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
                      const SwsPass *pass)
 {
     SwsInternal *c = pass->priv;
@@ -330,24 +332,30 @@ static void run_rgb0(const SwsFrame *out, const SwsFrame *in, int y, int h,
         src += src_stride;
         dst += dst_stride;
     }
+
+    return 0;
 }
 
-static void run_xyz2rgb(const SwsFrame *out, const SwsFrame *in, int y, int h,
+static int run_xyz2rgb(const SwsFrame *out, const SwsFrame *in, int y, int h,
                         const SwsPass *pass)
 {
     const SwsInternal *c = pass->priv;
     c->xyz12Torgb48(c, out->data[0] + y * out->linesize[0], out->linesize[0],
                     in->data[0] + y * in->linesize[0], in->linesize[0],
                     out->width, h);
+
+    return 0;
 }
 
-static void run_rgb2xyz(const SwsFrame *out, const SwsFrame *in, int y, int h,
+static int run_rgb2xyz(const SwsFrame *out, const SwsFrame *in, int y, int h,
                         const SwsPass *pass)
 {
     const SwsInternal *c = pass->priv;
     c->rgb48Toxyz12(c, out->data[0] + y * out->linesize[0], out->linesize[0],
                     in->data[0] + y * in->linesize[0], in->linesize[0],
                     out->width, h);
+
+    return 0;
 }
 
 /***********************************************************************
@@ -397,7 +405,7 @@ static inline SwsContext *slice_ctx(const SwsPass *pass, int y)
     return sws;
 }
 
-static void run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
+static int run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
                                 int y, int h, const SwsPass *pass)
 {
     SwsContext *sws = slice_ctx(pass, y);
@@ -405,11 +413,16 @@ static void run_legacy_unscaled(const SwsFrame *out, const SwsFrame *in,
     uint8_t *in_data[4];
     frame_shift(in, y, in_data);
 
-    c->convert_unscaled(c, (const uint8_t *const *) in_data, in->linesize, y, h,
-                        out->data, out->linesize);
+    int ret = c->convert_unscaled(c, (const uint8_t *const *) in_data,
+                                  in->linesize, y, h,
+                                  out->data, out->linesize);
+    if (ret < 0)
+        return ret;
+
+    return 0;
 }
 
-static void run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
+static int run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
                                int y, int h, const SwsPass *pass)
 {
     SwsContext *sws = slice_ctx(pass, y);
@@ -417,11 +430,16 @@ static void run_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
     uint8_t *out_data[4];
     frame_shift(out, y, out_data);
 
-    ff_swscale(c, (const uint8_t *const *) in->data, in->linesize, 0,
-               sws->src_h, out_data, out->linesize, y, h);
+    int ret = ff_swscale(c, (const uint8_t *const *) in->data,
+                         in->linesize, 0, sws->src_h, out_data,
+                         out->linesize, y, h);
+    if (ret < 0)
+        return ret;
+
+    return 0;
 }
 
-static void run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
+static int run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
                              int y, int h, const SwsPass *pass)
 {
     const SwsLut3D *lut = pass->graph->lut3d;
@@ -431,6 +449,8 @@ static void run_legacy_lut3d(const SwsFrame *out, const SwsFrame *in,
 
     ff_sws_lut3d_apply_rgba64(lut, in_data[0], in->linesize[0], out_data[0],
                               out->linesize[0], out->width, h);
+
+    return 0;
 }
 
 static void legacy_chr_pos(SwsGraph *graph, int *chr_pos, int override, int *warned)
@@ -872,8 +892,8 @@ static int sws_graph_worker(void *priv, int jobnr, int threadnr, int nb_jobs,
     const int slice_y = jobnr * pass->slice_h;
     const int slice_h = FFMIN(pass->slice_h, pass->lines - slice_y);
 
-    pass->run(graph->exec.output, graph->exec.input, slice_y, slice_h, pass);
-    return 0;
+    return pass->run(graph->exec.output, graph->exec.input,
+                     slice_y, slice_h, pass);
 }
 
 SwsGraph *ff_sws_graph_alloc(void)
@@ -1050,17 +1070,22 @@ int ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src)
         graph->exec.pass   = pass;
         graph->exec.input  = pass->input ? &pass->input->output->frame : &src_field;
         graph->exec.output = pass->output->avframe ? &pass->output->frame : &dst_field;
+        int ret;
+
         if (pass->setup) {
-            int ret = pass->setup(graph->exec.output, graph->exec.input, pass);
+            ret = pass->setup(graph->exec.output, graph->exec.input, pass);
             if (ret < 0)
                 return ret;
         }
-
         if (pass->num_slices == 1) {
-            pass->run(graph->exec.output, graph->exec.input, 0, pass->lines, pass);
+            ret = pass->run(graph->exec.output, graph->exec.input,
+                            0, pass->lines, pass);
         } else {
-            avpriv_slicethread_execute2(graph->slicethread, pass->num_slices, 0);
+            ret = avpriv_slicethread_execute2(graph->slicethread,
+                                              pass->num_slices, 0);
         }
+        if (ret < 0)
+            return ret;
     }
 
     return 0;
